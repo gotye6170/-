@@ -2138,7 +2138,7 @@ function rebuildGroupMaps() {
     // 【修改點 1：上下間距】
     // 將 0.36 改大到 0.48 (增加垂直總跨度)
     // 將 13 改大到 20 (增加每排之間的基礎距離)
-    const maxDeckSpan = Math.min((bowlingLaneBottom - bowlingLaneTop) * 0.48, Math.max(48, numRows * 20));
+    const maxDeckSpan = Math.min((bowlingLaneBottom - bowlingLaneTop) * 0.62, Math.max(80, numRows * 26));
     const rowStepY = numRows > 1 ? maxDeckSpan / (numRows - 1) : 0;
     
     const positions = [];
@@ -2333,7 +2333,7 @@ function rebuildGroupMaps() {
     const pinFactor = getLaneWidthFactorForPins(bowlingConfig.pinCount);
     const baseW = container.clientWidth || 380;
     bowlingWidth = Math.max(280, Math.min(520, Math.round(baseW * (pinFactor / 0.82))));
-    bowlingHeight = Math.round(bowlingWidth * 1.32);
+    bowlingHeight = Math.round(bowlingWidth * 1.8);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     
     const canvas = document.createElement("canvas");
