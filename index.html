@@ -2121,6 +2121,8 @@ function rebuildGroupMaps() {
     const rows = [];
     let remaining = total;
     let rowSize = 1;
+    
+    // 計算行數與每行瓶數
     while (remaining > 0) {
         const countInRow = Math.min(rowSize, remaining);
         rows.push(countInRow);
@@ -2128,17 +2130,22 @@ function rebuildGroupMaps() {
         rowSize++;
     }
     
-    // 確保球瓶排列正確（上多下少）
+    // 反轉陣列，確保最上面一排瓶數最多，最下面一排（1號瓶）只有 1 個
     rows.reverse(); 
     
     const numRows = rows.length;
-    const pitH = (bowlingLaneBottom - bowlingLaneTop) * 0.10;
-    const deckTopY = bowlingLaneTop + pitH + Math.max(16, (bowlingLaneBottom - bowlingLaneTop) * 0.05);
+    const laneH = bowlingLaneBottom - bowlingLaneTop;
+    const pitH = laneH * 0.10;
+
+    // 【核心修改】：強制鎖定球瓶區域在球道上方 1/3 左右
+    // 1. 固定 1號瓶（最下面一排）的位置：永遠在球道高度 35% 的地方
+    const deckBottomY = bowlingLaneTop + laneH * 0.35;
     
-    // 【修改點 1：上下間距】
-    // 將 0.36 改大到 0.48 (增加垂直總跨度)
-    // 將 13 改大到 20 (增加每排之間的基礎距離)
-    const maxDeckSpan = Math.min((bowlingLaneBottom - bowlingLaneTop) * 0.62, Math.max(80, numRows * 26));
+    // 2. 固定最上面一排的位置：坑區下方一點點
+    const deckTopY = bowlingLaneTop + pitH + Math.max(10, laneH * 0.04);
+    
+    // 3. 總跨度固定！無論有多少瓶，都在這個固定區域內均勻分佈
+    const maxDeckSpan = deckBottomY - deckTopY;
     const rowStepY = numRows > 1 ? maxDeckSpan / (numRows - 1) : 0;
     
     const positions = [];
@@ -2147,11 +2154,8 @@ function rebuildGroupMaps() {
         const y = deckTopY + rIdx * rowStepY;
         const edges = getLaneEdgesAtY(y);
         
-        // 【修改點 2：左右間距】
-        // 將 0.78 改大到 0.95 (拉寬水平佔比)
-        // 將上限 18 改大到 26 (允許球瓶之間有更寬的間隙)
-        // 將下限 8 改大到 10 (避免球瓶重疊)
-        const baseSpacing = Math.max(10, Math.min(26, (edges.width * 0.95) / Math.max(1, numRows)));
+        // 左右間距：根據當前寬度自動適應，避免跑出球道，並保留一點呼吸空間
+        const baseSpacing = Math.max(8, Math.min(22, (edges.width * 0.90) / Math.max(1, countInRow)));
         
         const startX = edges.cx - ((countInRow - 1) * baseSpacing) / 2;
         for (let cIdx = 0; cIdx < countInRow; cIdx++) {
