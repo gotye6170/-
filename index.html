@@ -751,6 +751,23 @@ function rebuildGroupMaps() {
         function playPachinkoSound() { if (currentSounds.pachinko && playAudioUrl(currentSounds.pachinko)) return; }
         function playPegSound() { if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return; }
 
+        let bowlingPinHitSoundCooldown = 0;
+function playBowlingLaunchSound() {
+    if (currentSounds.bowlingLaunch && playAudioUrl(currentSounds.bowlingLaunch)) return;
+    if (currentSounds.slot && playAudioUrl(currentSounds.slot)) return;
+}
+function playBowlingHitSound() {
+    if (currentSounds.bowlingHit && playAudioUrl(currentSounds.bowlingHit)) return;
+    if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return;
+}
+function playBowlingPinHitSound() {
+    const now = Date.now();
+    if (now - bowlingPinHitSoundCooldown < 120) return; // 防抖，避免每幀狂響
+    bowlingPinHitSoundCooldown = now;
+    if (currentSounds.bowlingPinHit && playAudioUrl(currentSounds.bowlingPinHit)) return;
+    if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return;
+}
+
         function showNotice(icon, title, message, onClose = null) {
             document.getElementById("customNoticeIcon").innerText = icon || "💬";
             document.getElementById("customNoticeTitle").innerText = title || "";
@@ -2421,17 +2438,18 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
         }
 
         function launchBowlingFromAim(dx, dy) {
-            const pullLen = Math.hypot(dx, dy);
-            if (pullLen < 8) return;
-            const angle = Math.atan2(-dy, -dx);
-            const power = Math.min(1, pullLen / 110);
-            const speed = 7.5 + power * 11.5;
-            bowlingBallState.vx = Math.cos(angle) * speed;
-            bowlingBallState.vy = Math.sin(angle) * speed;
-            bowlingBallState.active = true;
-            bowlingBallState.isDragging = false;
-            updateBowlingUI();
-        }
+    const pullLen = Math.hypot(dx, dy);
+    if (pullLen < 8) return;
+    const angle = Math.atan2(-dy, -dx);
+    const power = Math.min(1, pullLen / 110);
+    const speed = 7.5 + power * 11.5;
+    bowlingBallState.vx = Math.cos(angle) * speed;
+    bowlingBallState.vy = Math.sin(angle) * speed;
+    bowlingBallState.active = true;
+    bowlingBallState.isDragging = false;
+    playBowlingLaunchSound();
+    updateBowlingUI();
+}
 
         function buildBowlingBoard() {
     const container = document.getElementById("bowlingContainer");
@@ -2599,31 +2617,25 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                 const rvy = b.vy - a.vy;
                 const sepVel = rvx * nx + rvy * ny;
                 if (sepVel < 0) {
-                    const impulse = -sepVel * 0.88;
-                    a.vx -= nx * impulse;
-                    a.vy -= ny * impulse;
-                    b.vx += nx * impulse;
-                    b.vy += ny * impulse;
-                    
-                    // 碰撞時傳遞旋轉
-                    const impact = Math.abs(sepVel);
-                    if (impact > 0.5) {
-                        a.vSpin += (Math.random() - 0.5) * 0.15;
-                        b.vSpin += (Math.random() - 0.5) * 0.15;
-                    }
-                    
-                    // 標記為倒下
-                    if (!a.knocked && impact > 0.65) {
-                        a.knocked = true;
-                        bowlingFrameKnocked += 1;
-                        updateBowlingUI();
-                    }
-                    if (!b.knocked && impact > 0.65) {
-                        b.knocked = true;
-                        bowlingFrameKnocked += 1;
-                        updateBowlingUI();
-                    }
-                }
+    const impulse = -sepVel * 0.88;
+    a.vx -= nx * impulse;
+    a.vy -= ny * impulse;
+    b.vx += nx * impulse;
+    b.vy += ny * impulse;
+    if (Math.abs(sepVel) > 0.5) playBowlingPinHitSound();
+    if (!a.knocked && Math.hypot(a.vx, a.vy) > 0.65) {
+        a.knocked = true;
+        a.vSpin = (Math.random() - 0.5) * 0.25;
+        bowlingFrameKnocked += 1;
+        updateBowlingUI();
+    }
+    if (!b.knocked && Math.hypot(b.vx, b.vy) > 0.65) {
+        b.knocked = true;
+        b.vSpin = (Math.random() - 0.5) * 0.25;
+        bowlingFrameKnocked += 1;
+        updateBowlingUI();
+    }
+}
             }
         }
     }
@@ -2672,35 +2684,28 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             
             // 球撞球瓶 (真實動量傳遞 + 側向散開)
             for (const p of bowlingPins) {
-                if (!p.visible) continue;
-                const pScale = getBowlingScale(p.y);
-                const dx = p.x - bowlingBallState.x;
-                const dy = p.y - bowlingBallState.y;
-                const dist = Math.hypot(dx, dy);
-                const hitR = ballR + p.radius * pScale;
-                if (dist > 0.001 && dist < hitR) {
-                    const nx = dx / dist;
-                    const ny = dy / dist;
-                    const ballSpeed = Math.hypot(bowlingBallState.vx, bowlingBallState.vy);
-                    
-                    // 給予瓶一個向後 + 側向散開的速度
-                    p.vx += nx * (6.5 + ballSpeed * 0.3) + (Math.random() - 0.5) * 3;
-                    p.vy += ny * (6.5 + ballSpeed * 0.3);
-                    
-                    // 給予瓶旋轉速度
-                    p.vSpin += (Math.random() - 0.5) * 0.4;
-                    
-                    if (!p.knocked) {
-                        p.knocked = true;
-                        bowlingFrameKnocked += 1;
-                        updateBowlingUI();
-                    }
-                    // 球本身減速
-                    bowlingBallState.vx *= 0.92;
-                    bowlingBallState.vy *= 0.92;
-                    playPegSound();
-                }
-            }
+    if (!p.visible) continue;
+    const pScale = getBowlingScale(p.y);
+    const dx = p.x - bowlingBallState.x;
+    const dy = p.y - bowlingBallState.y;
+    const dist = Math.hypot(dx, dy);
+    const hitR = ballR + p.radius * pScale;
+    if (dist > 0.001 && dist < hitR) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        p.vx += nx * 7.2 + bowlingBallState.vx * 0.55;
+        p.vy += ny * 7.2 + bowlingBallState.vy * 0.55;
+        p.vSpin = (nx * 0.22) + (Math.random() - 0.5) * 0.14;
+        if (!p.knocked) {
+            p.knocked = true;
+            bowlingFrameKnocked += 1;
+            updateBowlingUI();
+        }
+        bowlingBallState.vx *= 0.88;
+        bowlingBallState.vy *= 0.88;
+        playBowlingHitSound();
+    }
+}
             
             const speed = Math.hypot(bowlingBallState.vx, bowlingBallState.vy);
             if (speed < 0.35 && !anyPinMoving) {
