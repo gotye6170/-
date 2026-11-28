@@ -2084,40 +2084,38 @@ function rebuildGroupMaps() {
         }
 
         function generateTrianglePinPositions(pinCount) {
-            const total = Math.max(1, Math.min(100, Number(pinCount) || 10));
-            const rows = [];
-            let remaining = total;
-            let rowSize = 1;
-            while (remaining > 0) {
-                const countInRow = Math.min(rowSize, remaining);
-                rows.push(countInRow);
-                remaining -= countInRow;
-                rowSize++;
-            }
-            const numRows = rows.length;
-            const pitH = (bowlingLaneBottom - bowlingLaneTop) * 0.10;
-            const deckTopY = bowlingLaneTop + pitH + Math.max(16, (bowlingLaneBottom - bowlingLaneTop) * 0.05);
-            const maxDeckSpan = Math.min((bowlingLaneBottom - bowlingLaneTop) * 0.36, Math.max(48, numRows * 13));
-            const rowStepY = numRows > 1 ? maxDeckSpan / (numRows - 1) : 0;
-
-            const positions = [];
-            for (let rIdx = 0; rIdx < numRows; rIdx++) {
-                const countInRow = rows[rIdx];
-                const y = deckTopY + rIdx * rowStepY;
-                const edges = getLaneEdgesAtY(y);
-                const baseSpacing = Math.max(8, Math.min(18, (edges.width * 0.78) / Math.max(1, numRows)));
-                const startX = edges.cx - ((countInRow - 1) * baseSpacing) / 2;
-                for (let cIdx = 0; cIdx < countInRow; cIdx++) {
-                    positions.push({
-                        x: startX + cIdx * baseSpacing,
-                        y,
-                        row: rIdx,
-                        col: cIdx
-                    });
-                }
-            }
-            return positions;
+    const total = Math.max(1, Math.min(100, Number(pinCount) || 10));
+    const rows = [];
+    let remaining = total;
+    let rowSize = 1;
+    // 生成 [1, 2, 3, 4...] 的陣列
+    while (remaining > 0) {
+        const countInRow = Math.min(rowSize, remaining);
+        rows.push(countInRow);
+        remaining -= countInRow;
+        rowSize++;
+    }
+    
+    const numRows = rows.length;
+    const pitH = (bowlingLaneBottom - bowlingLaneTop) * 0.10;
+    const deckTopY = bowlingLaneTop + pitH + Math.max(16, (bowlingLaneBottom - bowlingLaneTop) * 0.05);
+    const maxDeckSpan = Math.min((bowlingLaneBottom - bowlingLaneTop) * 0.36, Math.max(48, numRows * 13));
+    const rowStepY = numRows > 1 ? maxDeckSpan / (numRows - 1) : 0;
+    const positions = [];
+    
+    // 確保 rIdx=0 (最上方) 對應 rows[0] (數量最少)
+    for (let rIdx = 0; rIdx < numRows; rIdx++) {
+        const countInRow = rows[rIdx];
+        const y = deckTopY + rIdx * rowStepY;
+        const edges = getLaneEdgesAtY(y);
+        const baseSpacing = Math.max(8, Math.min(18, (edges.width * 0.78) / Math.max(1, numRows)));
+        const startX = edges.cx - ((countInRow - 1) * baseSpacing) / 2;
+        for (let cIdx = 0; cIdx < countInRow; cIdx++) {
+            positions.push({ x: startX + cIdx * baseSpacing, y, row: rIdx, col: cIdx });
         }
+    }
+    return positions;
+}
 
         function setupBowlingPinsForFrame() {
             const coords = generateTrianglePinPositions(bowlingConfig.pinCount);
@@ -2148,7 +2146,7 @@ function rebuildGroupMaps() {
                     y: py,
                     pctY,
                     vx: (Number(m.speed) || 1.0) * 1.4 * (Number(m.direction) || 1),
-                    r: 12
+                    r: 22
                 };
             });
         }
@@ -2161,7 +2159,7 @@ function rebuildGroupMaps() {
                 y: startY,
                 vx: 0,
                 vy: 0,
-                r: 14,
+                r: 18,
                 spin: 0,
                 active: false,
                 aimPhase: "position",
@@ -2277,38 +2275,40 @@ function rebuildGroupMaps() {
         }
 
         function buildBowlingBoard() {
-            const container = document.getElementById("bowlingContainer");
-            if (!container) return;
-            if (bowlingAnimId) { cancelAnimationFrame(bowlingAnimId); bowlingAnimId = null; }
-            if (bowlingSettleTimer) { clearTimeout(bowlingSettleTimer); bowlingSettleTimer = null; }
-            container.innerHTML = "";
-
-            const pinFactor = getLaneWidthFactorForPins(bowlingConfig.pinCount);
-            const baseW = container.clientWidth || 380;
-            bowlingWidth = Math.max(280, Math.min(520, Math.round(baseW * (pinFactor / 0.82))));
-            bowlingHeight = Math.round(bowlingWidth * 1.32);
-
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.round(bowlingWidth * dpr);
-            canvas.height = Math.round(bowlingHeight * dpr);
-            canvas.style.width = "100%";
-            canvas.style.maxWidth = bowlingWidth + "px";
-            canvas.style.height = "auto";
-            container.appendChild(canvas);
-
-            bowlingCanvas = canvas;
-            bowlingCtx = canvas.getContext("2d");
-            bowlingCtx.scale(dpr, dpr);
-
-            bowlingLaneLeft = 14;
-            bowlingLaneRight = bowlingWidth - 14;
-            bowlingLaneTop = 16;
-            bowlingLaneBottom = bowlingHeight - 16;
-
-            setupBowlingPinsForFrame();
-            setupBowlingMice();
-            resetBallToStart();
+    const container = document.getElementById("bowlingContainer");
+    if (!container) return;
+    if (bowlingAnimId) { cancelAnimationFrame(bowlingAnimId); bowlingAnimId = null; }
+    if (bowlingSettleTimer) { clearTimeout(bowlingSettleTimer); bowlingSettleTimer = null; }
+    container.innerHTML = "";
+    
+    const pinFactor = getLaneWidthFactorForPins(bowlingConfig.pinCount);
+    const baseW = container.clientWidth || 380;
+    bowlingWidth = Math.max(280, Math.min(520, Math.round(baseW * (pinFactor / 0.82))));
+    bowlingHeight = Math.round(bowlingWidth * 1.32);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bowlingWidth * dpr);
+    canvas.height = Math.round(bowlingHeight * dpr);
+    // 修正：確保 Canvas 顯示比例與屬性一致，避免球被拉伸成橢圓
+    canvas.style.width = bowlingWidth + "px"; 
+    canvas.style.height = bowlingHeight + "px";
+    canvas.style.maxWidth = "100%";
+    canvas.style.height = "auto"; // 保留 auto 讓手機版自適應，但上方已設定固定比例
+    container.appendChild(canvas);
+    
+    bowlingCanvas = canvas;
+    bowlingCtx = canvas.getContext("2d");
+    bowlingCtx.scale(dpr, dpr);
+    
+    bowlingLaneLeft = 14;
+    bowlingLaneRight = bowlingWidth - 14;
+    bowlingLaneTop = 16;
+    bowlingLaneBottom = bowlingHeight - 16;
+    
+    setupBowlingPinsForFrame();
+    setupBowlingMice();
+    resetBallToStart();;
 
             const confirmBtn = document.getElementById("bowlingConfirmPosBtn");
             if (confirmBtn) {
