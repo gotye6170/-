@@ -320,7 +320,7 @@
                         <div class="bowling-info">
                             <div class="bowling-stat">
                                 <span class="bowling-stat-label">局數</span>
-                                <span class="bowling-stat-value"><b id="bowlingFrameDisplay">1</b>/4</span>
+                                <span class="bowling-stat-value"><b id="bowlingFrameDisplay">1</b>/<span id="bowlingMaxFramesDisplay">4</span></span>
                             </div>
                             <div class="bowling-stat">
                                 <span class="bowling-stat-label">本局球數</span>
@@ -547,6 +547,7 @@
         let bowlingPinImage = null;
         let bowlingMouseImage = null;
         let bowlingDragging = false;
+        let bowlingDragMode = "none";
         let bowlingDragStartX = 0;
         let bowlingDragStartY = 0;
         let bowlingDragCurrentX = 0;
@@ -629,6 +630,8 @@
                 const data = snap.val() || {};
                 bowlingTargetScore = Number(data.targetScore) || 50;
                 bowlingMaxFrames = Number(data.maxFrames) || 4;
+                const maxFrameEl = document.getElementById("bowlingMaxFramesDisplay");
+                if (maxFrameEl) maxFrameEl.textContent = bowlingMaxFrames;
                 bowlingBallsPerFrame = Number(data.ballsPerFrame) || 2;
                 bowlingPinCount = Number(data.pinCount) || 10;
                 bowlingBallImageUrl = data.ballImageUrl || null;
@@ -2272,25 +2275,21 @@ function computePinLayoutParams(count, laneLeft, laneRight, laneTop, laneBottom,
     const maxPins = Math.max(...rows);
     const pinCenterX = (laneLeft + laneRight) / 2;
 
-    const basePinSpacing = (laneRight - laneLeft) * 0.080;
-    const basePinRadius = basePinSpacing * 0.42;
+    // 固定球瓶半徑，不隨數量變多而縮小
+    const pinRadius = renderWidth * 0.024; 
+    let pinSpacing = pinRadius * 2.4; 
 
-    let pinSpacing, pinRadius;
-    if (maxPins <= 4) {
-        pinSpacing = basePinSpacing;
-        pinRadius = basePinRadius;
-    } else {
-        const lanePhysW = (laneRight - laneLeft) * 0.82;
-        const maxRowWidth = lanePhysW * 0.90;
-        pinSpacing = maxRowWidth / maxPins;
-        pinRadius = pinSpacing * 0.42;
+    // 若排數太寬，動態壓縮間距，確保不超出球道
+    const lanePhysW = (laneRight - laneLeft) * 0.82;
+    if ((maxPins - 1) * pinSpacing > lanePhysW) {
+        pinSpacing = lanePhysW / Math.max(1, (maxPins - 1));
     }
 
-    const pinAreaTop = pitBottom + 8;
+    const pinAreaTop = pitBottom + 10;
     const baseRowSpacing = renderWidth * 0.085;
-    const pinAreaMaxHeight = (laneBottom - laneTop) * 0.40;
-    const dynamicRowSpacing = numRows > 1 ? pinAreaMaxHeight / (numRows - 1) : baseRowSpacing;
-    const rowSpacing = Math.min(baseRowSpacing, dynamicRowSpacing);
+    const pinAreaMaxHeight = (laneBottom - laneTop) * 0.45;
+    let rowSpacing = numRows > 1 ? pinAreaMaxHeight / (numRows - 1) : baseRowSpacing;
+    rowSpacing = Math.min(baseRowSpacing, rowSpacing);
 
     return { rows, pinAreaTop, pinSpacing, rowSpacing, pinRadius, pinCenterX, numRows };
 }
@@ -2930,18 +2929,83 @@ bowlingPinRadius = pinParams.pinRadius;
                 return { x: (cx - rect.left) * scaleX, y: (cy - rect.top) * scaleY };
             }
 
-            function startDrag(e) {
+                        function startDrag(e) {
                 if (bowlingState !== "idle") return;
                 if (!currentPlayerName) return;
                 const p = getCanvasPoint(e);
-                const dist = Math.hypot(p.x - bowlingBallRestX, p.y - bowlingBallRestY);
-                if (dist > BALL_RADIUS * 4.5) return;
+                
+                // 限制只能在下半部點擊拖曳
+                if (p.y < bowlingLaneTop + (bowlingLaneBottom - bowlingLaneTop) * 0.5) return;
+
                 bowlingDragging = true;
-                bowlingDragStartX = bowlingBallRestX;
-                bowlingDragStartY = bowlingBallRestY;
+                bowlingDragMode = "none";
+                bowlingDragStartX = p.x;
+                bowlingDragStartY = p.y;
                 bowlingDragCurrentX = p.x;
                 bowlingDragCurrentY = p.y;
+                
                 if (e.cancelable) e.preventDefault();
+            }
+
+            function moveDrag(e) {
+                if (!bowlingDragging) return;
+                const p = getCanvasPoint(e);
+                bowlingDragCurrentX = p.x;
+                bowlingDragCurrentY = p.y;
+
+                const dx = p.x - bowlingDragStartX;
+                const dy = p.y - bowlingDragStartY;
+
+                // 判斷玩家是想「左右移位置」還是「往後拉蓄力」
+                if (bowlingDragMode === "none") {
+                    if (Math.hypot(dx, dy) > 10) {
+                        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+                            bowlingDragMode = "move"; 
+                        } else if (dy > 10) {
+                            bowlingDragMode = "pull"; 
+                            // 拉力起點改為從球心開始算
+                            bowlingDragStartX = bowlingBallRestX;
+                            bowlingDragStartY = bowlingBallRestY;
+                        }
+                    }
+                }
+
+                if (bowlingDragMode === "move") {
+                    // 調整球的位置，限制在球道內
+                    const laneEdges = getLaneEdgesAtY(bowlingBallRestY);
+                    let newX = p.x;
+                    newX = Math.max(laneEdges.left + bowlingBallRadius, Math.min(laneEdges.right - bowlingBallRadius, newX));
+                    bowlingBallRestX = newX;
+                    if (bowlingBall) {
+                        Matter.Body.setPosition(bowlingBall, { x: newX, y: bowlingBallRestY });
+                    }
+                }
+                
+                if (e.cancelable) e.preventDefault();
+            }
+
+            function endDrag(e) {
+                if (!bowlingDragging) return;
+                bowlingDragging = false;
+
+                if (bowlingDragMode === "pull") {
+                    const dx = bowlingDragCurrentX - bowlingDragStartX;
+                    const dy = bowlingDragCurrentY - bowlingDragStartY;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > 20) {
+                        const nx = dx / dist;
+                        const ny = dy / dist;
+                        if (ny < -0.2) {
+                            const maxDist = renderHeight * 0.65;
+                            const power = Math.min(1, dist / maxDist);
+                            const minSpeed = 6;
+                            const maxSpeed = 18;
+                            const speed = minSpeed + power * (maxSpeed - minSpeed);
+                            launchBowlingBall(nx * speed, ny * speed);
+                        }
+                    }
+                }
+                bowlingDragMode = "none";
             }
 
             function moveDrag(e) {
@@ -3137,7 +3201,7 @@ for (const p of sortedPins) {
                 }
 
                 // === 拖曳指示 ===
-                if (bowlingDragging) {
+                if (bowlingDragging && bowlingDragMode === "pull") {
                     ctx2d.save();
                     const dx = bowlingDragCurrentX - bowlingDragStartX;
                     const dy = bowlingDragCurrentY - bowlingDragStartY;
@@ -3390,17 +3454,33 @@ checkBowlingBallState();
     updateBowlingUI();
 }
 
-        function endBowlingGame() {
-            bowlingState = "done";
-            setTimeout(() => {
-                if (bowlingScore >= bowlingTargetScore && !bowlingAwardedBonus) {
-                    bowlingAwardedBonus = true;
-                    awardBowlingBonus();
-                } else {
-                    showBowlingResultModal();
-                }
-            }, 500);
+        async function endBowlingGame() {
+    bowlingState = "done";
+    
+    const isWin = bowlingScore >= bowlingTargetScore;
+    
+    try {
+        await push(ref(db, `drawRecords/${currentPlayerName}`), {
+            type: "bowling",
+            won: `🎳 保齡球：${bowlingScore} 分${isWin ? ' (達標🎉)' : ''}`,
+            code: "",
+            time: Date.now(),
+            group: honorUnlockedGroup,
+            showOnBoard: isWin
+        });
+    } catch (e) {
+        console.error("寫入保齡球紀錄失敗", e);
+    }
+
+    setTimeout(() => {
+        if (isWin && !bowlingAwardedBonus) {
+            bowlingAwardedBonus = true;
+            awardBowlingBonus();
+        } else {
+            showBowlingResultModal();
         }
+    }, 500);
+}
 
         async function awardBowlingBonus() {
             try {
@@ -3410,17 +3490,6 @@ checkBowlingBallState();
                     const dc = cur.drawCount || 0;
                     return { ...cur, drawCount: Math.max(0, dc - 1) };
                 });
-
-                try {
-                    await push(ref(db, `drawRecords/${currentPlayerName}`), {
-                        type: "bowling-bonus",
-                        won: `🎳 保齡球達標：${bowlingScore} 分`,
-                        code: "",
-                        time: Date.now(),
-                        group: honorUnlockedGroup,
-                        showOnBoard: true
-                    });
-                } catch (e) { console.error(e); }
 
                 document.getElementById("modalTitle").innerText = "🎉 恭喜達標！";
                 document.getElementById("modalTitle").className = "text-2xl font-black mb-2 text-rose-500";
