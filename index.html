@@ -479,10 +479,11 @@ onValue(ref(db, "settings/global"), (snap) => {
     const g = snap.val() || {};
     currentGameMode = g.gameMode || "both";
     defaultMaxDraws = Number(g.maxDraws) || 1;
-    globalSettings = g; // 新增：儲存到全域變數
+    
+    // 關鍵修改：無論是否已選擇玩家，都強制更新按鈕可見性
+    updateChoiceButtonsVisibility();
     
     if (currentPlayerName) {
-        updateChoiceButtonsVisibility();
         updateDrawCountDisplay();
     }
 });
