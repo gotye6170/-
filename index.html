@@ -477,7 +477,7 @@ onValue(ref(db, "groupSettings"), (snap) => {
 
 onValue(ref(db, "settings/global"), (snap) => {
     const g = snap.val() || {};
-    currentGameMode = g.gameMode || "both";
+    currentGameMode = g.gameMode || "bowling";
     defaultMaxDraws = Number(g.maxDraws) || 1;
     
     // 關鍵修改：無論是否已選擇玩家，都強制更新按鈕可見性
