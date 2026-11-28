@@ -494,6 +494,10 @@ onValue(ref(db, "groupSettings"), (snap) => {
                 if (currentPlayerName) updateDrawCountDisplay();
             });
 
+            onValue(ref(db, "bowlingLimits"), (snap) => {
+    globalBowlingLimits = snap.val() || {};
+});
+
 onValue(ref(db, "settings/global"), (snap) => {
     const g = snap.val() || {};
     currentGameMode = g.gameMode || "bowling";
@@ -634,6 +638,7 @@ function rebuildGroupMaps() {
         let globalRedeemRequests = {};
         let globalDisabledPlayers = {};
         let globalDrawLimits = {};
+        let globalBowlingLimits = {};
         let defaultMaxDraws = 1;
         let defaultMaxBowlingGames = 0;
         let unlockedGroup = null;
@@ -776,6 +781,14 @@ function rebuildGroupMaps() {
             }
             return defaultMaxDraws;
         }
+
+        function getMaxBowlingGamesForPlayer(name) {
+    if (name && globalBowlingLimits && globalBowlingLimits[name] !== undefined && globalBowlingLimits[name] !== null) {
+        const val = Number(globalBowlingLimits[name]);
+        if (!isNaN(val) && val >= 0) return val;
+    }
+    return defaultMaxBowlingGames;
+}
 
         function updatePlayerSelect() {
     const select = document.getElementById("playerName");
@@ -924,8 +937,9 @@ function rebuildGroupMaps() {
             if (!currentPlayerName) return;
             if (mode === "bowling") {
     const bowlingCount = globalPlayedUsers[currentPlayerName]?.bowlingCount || 0;
-    if (defaultMaxBowlingGames > 0 && bowlingCount >= defaultMaxBowlingGames && !isAdminMode) {
-        showNotice("⚠️", "次數已用完", `你已用完保齡球遊玩次數（${bowlingCount}/${defaultMaxBowlingGames}）。`);
+    const limit = getMaxBowlingGamesForPlayer(currentPlayerName);
+    if (limit > 0 && bowlingCount >= limit && !isAdminMode) {
+        showNotice("⚠️", "次數已用完", `你已用完保齡球遊玩次數（${bowlingCount}/${limit}）。`);
         return;
     }
 }
@@ -2381,13 +2395,14 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             bowlingTotalScore += bowlingFrameKnocked;
             updateBowlingUI();
             if (bowlingFrame >= bowlingConfig.maxFrames) {
-                commitBowlingScoreIfNeeded(false);
-                const finalScore = bowlingTotalScore;
-                showNotice("🎳", "保齡球結算完成", `玩家 ${currentPlayerName} 完成 ${bowlingConfig.maxFrames} 局，總分：${finalScore} 分！`, () => {
-                    startNewBowlingSession();
-                });
-                return;
-            }
+    commitBowlingScoreIfNeeded(false);
+    const finalScore = bowlingTotalScore;
+    showNotice("🎳", "保齡球結算完成", `玩家 ${currentPlayerName} 完成 ${bowlingConfig.maxFrames} 局，總分：${finalScore} 分！`, () => {
+        // 【修改】完賽後不再自動開始新局，而是直接回到選擇專區畫面
+        goBack(); 
+    });
+    return;
+}
             bowlingFrame += 1;
             bowlingBallInFrame = 1;
             setupBowlingPinsForFrame();
