@@ -1799,16 +1799,14 @@ function rebuildGroupMaps() {
     let sum = 0;
     while (sum + maxRow < count) { sum += maxRow; maxRow++; }
     
-    // 每個瓶子至少需要 22px 的寬度 (包含間隙)
-    const unitWidth = 22;
+    // 【修正】每個瓶子佔用寬度從 22 增加到 30 (配合更大的水平間距)
+    const unitWidth = 30; 
     const topWidthNeeded = maxRow * unitWidth;
     
-    // 假設球道底部基礎寬度約為 320
     const baseBottomWidth = 320;
-    // 計算頂部需要的縮放係數，並保留 20% 邊距 (1.2倍)
+    // 計算頂部需要的縮放係數，並保留 20% 邊距
     let factor = (topWidthNeeded * 1.2) / baseBottomWidth;
     
-    // 確保最小值，並放寬上限防止太誇張
     return Math.max(0.82, Math.min(1.8, factor));
 }
 
@@ -2171,29 +2169,28 @@ function rebuildGroupMaps() {
     const deckTopY = bowlingLaneTop + pitH + Math.max(10, laneH * 0.04);
     const availableHeight = deckBottomY - deckTopY;
     
-    // 2. 先假設一個理想的垂直間距，用來估算頂部 Y
+    // 2. 先假設一個理想的垂直間距
     let idealVerticalGap = numRows > 1 ? availableHeight / (numRows - 1) : 0;
     const totalTriangleHeight = (numRows - 1) * idealVerticalGap;
     const actualTopY = deckBottomY - totalTriangleHeight;
 
-    // 3. 關鍵：取得頂部 Y 的球道寬度
+    // 3. 取得頂部 Y 的球道寬度
     const topEdges = getLaneEdgesAtY(actualTopY);
-    const maxAllowedWidth = topEdges.width * 0.92; // 保留 8% 邊距，絕對不超出球道
+    const maxAllowedWidth = topEdges.width * 0.92; 
     
-    // 4. 計算水平間距：必須小於等於可用寬度
+    // 4. 計算水平間距
     let horizontalGap = maxCountInRow > 1 ? (maxAllowedWidth / (maxCountInRow - 1)) : 24;
     
-    // 限制最小間距，防止太擠
-    horizontalGap = Math.max(16, horizontalGap); 
+    // 【修正】最小間距從 16 增加到 20，防止太擠
+    horizontalGap = Math.max(20, horizontalGap); 
     
-    // 5. 根據水平間距重新計算垂直間距，保持等邊三角形美感 (約 0.866 比例)
+    // 5. 根據水平間距重新計算垂直間距，保持等邊三角形美感
     let verticalGap = horizontalGap * 0.866; 
-    // 如果垂直空間不夠，就使用 availableHeight 平均分配
     if (numRows > 1 && verticalGap * (numRows - 1) > availableHeight) {
         verticalGap = availableHeight / (numRows - 1);
     }
 
-    // 6. 重新計算實際頂部 Y (靠下對齊)
+    // 6. 重新計算實際頂部 Y
     const finalTotalHeight = (numRows - 1) * verticalGap;
     const finalTopY = deckBottomY - finalTotalHeight;
 
@@ -2204,7 +2201,6 @@ function rebuildGroupMaps() {
         const countInRow = rows[rIdx];
         const y = finalTopY + rIdx * verticalGap;
         
-        // 安全網：每一排都根據當排的球道寬度來檢查，如果太寬就稍微縮小間距
         const currentEdges = getLaneEdgesAtY(y);
         const maxGapAtY = countInRow > 1 ? (currentEdges.width * 0.92) / (countInRow - 1) : horizontalGap;
         const currentGap = Math.min(horizontalGap, maxGapAtY);
