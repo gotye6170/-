@@ -2264,7 +2264,6 @@
             const maxPins = Math.max(...rows);
             const pinCenterX = (laneLeft + laneRight) / 2;
 
-            // ★ 修改間距：球半徑縮小，間距倍率加大，讓球更容易穿過
             const pinRadius = renderWidth * 0.020; 
             let pinSpacing = pinRadius * 3.5; 
 
@@ -2288,7 +2287,6 @@
             const { rows, pinAreaTop, rowSpacing, pinSpacing, pinRadius, pinCenterX } = params;
             for (let row = 0; row < rows.length; row++) {
                 const rowCount = rows[row];
-                // 倒過來的排法：最前面(靠近玩家)是1瓶，最遠是最大排
                 const rowY = pinAreaTop + (rows.length - 1 - row) * rowSpacing;
                 const rowStartX = pinCenterX - (rowCount - 1) * pinSpacing / 2;
                 for (let i = 0; i < rowCount; i++) {
@@ -2543,14 +2541,12 @@
                 if (!bowlingDragging) return;
                 const p = getCanvasPoint(e);
                 
-                // 1. 左右平移
                 const laneEdges = getLaneEdgesAtY(bowlingBallRestY);
                 let newX = p.x;
                 newX = Math.max(laneEdges.left + BALL_RADIUS, Math.min(laneEdges.right - BALL_RADIUS, newX));
                 bowlingBallRestX = newX;
                 if (bowlingBall) Matter.Body.setPosition(bowlingBall, { x: newX, y: bowlingBallRestY });
 
-                // 2. 往下拉蓄力
                 const dy = p.y - bowlingBallRestY;
                 const maxDist = renderHeight * 0.4;
                 bowlingDragPower = dy > 0 ? Math.min(1, dy / maxDist) : 0;
@@ -2582,7 +2578,7 @@
                     const scale = getBowlingScale(m.y);
                     const drawR = m.radius * scale;
                     ctx2d.save(); ctx2d.translate(m.x, m.y); ctx2d.translate(0, Math.sin(m.bobPhase) * drawR * 0.1);
-                    if (bowlingMouseImage && bowlingMouseImage.complete) {
+                    if (bowlingMouseImage && bowlingMouseImage.complete && bowlingMouseImage.naturalWidth > 0) {
                         ctx2d.save(); ctx2d.beginPath(); ctx2d.arc(0, 0, drawR, 0, Math.PI * 2); ctx2d.clip();
                         ctx2d.drawImage(bowlingMouseImage, -drawR*1.2, -drawR*1.2, drawR*2.4, drawR*2.4); ctx2d.restore();
                     } else { drawDefaultBowlingMouse(ctx2d, drawR); }
@@ -2602,12 +2598,12 @@
                         ctx2d.fillStyle = `rgba(0,0,0,${0.35 + sinT * 0.25})`; ctx2d.fill(); ctx2d.restore();
 
                         ctx2d.save(); ctx2d.rotate(dir); ctx2d.translate(sinT * drawR * 1.8, 0); ctx2d.scale(1 + sinT * 0.5, cosT * 0.85 + 0.15);
-                        if (bowlingPinImage && bowlingPinImage.complete) { ctx2d.drawImage(bowlingPinImage, -drawR*1.8, -drawR*1.8, drawR*3.6, drawR*3.6); } 
+                        if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) { ctx2d.drawImage(bowlingPinImage, -drawR*1.8, -drawR*1.8, drawR*3.6, drawR*3.6); } 
                         else { draw3DPin(ctx2d, drawR, pinH); }
                         ctx2d.restore();
                     } else {
                         ctx2d.rotate(ang);
-                        if (bowlingPinImage && bowlingPinImage.complete) { ctx2d.drawImage(bowlingPinImage, -drawR*1.8, -drawR*1.8, drawR*3.6, drawR*3.6); } 
+                        if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) { ctx2d.drawImage(bowlingPinImage, -drawR*1.8, -drawR*1.8, drawR*3.6, drawR*3.6); } 
                         else { draw3DPin(ctx2d, drawR, pinH); }
                     }
                     ctx2d.restore();
@@ -2616,7 +2612,7 @@
                 if (bowlingBall) {
                     const bp = bowlingBall.position; const scale = getBowlingScale(bp.y); const drawR = BALL_RADIUS * scale;
                     ctx2d.save(); ctx2d.translate(bp.x, bp.y); ctx2d.rotate(bowlingBall.angle);
-                    if (bowlingBallImage && bowlingBallImage.complete) {
+                    if (bowlingBallImage && bowlingBallImage.complete && bowlingBallImage.naturalWidth > 0) {
                         ctx2d.drawImage(bowlingBallImage, -drawR, -drawR, drawR*2, drawR*2);
                         const dark = ctx2d.createRadialGradient(-drawR*0.2, -drawR*0.2, drawR*0.3, 0, 0, drawR);
                         dark.addColorStop(0, 'rgba(0,0,0,0)'); dark.addColorStop(1, 'rgba(0,0,0,0.65)');
