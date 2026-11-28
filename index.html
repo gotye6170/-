@@ -671,6 +671,8 @@ function rebuildGroupMaps() {
         let bowlingFrameKnocked = 0;
         let bowlingSessionId = "";
         let bowlingSessionSaved = false;
+        let lastSavedBowlingScore = -1;
+        let lastSavedBowlingPartial = null;
         let bowlingAnimId = null;
         let bowlingCanvas = null, bowlingCtx = null;
         let bowlingWidth = 420, bowlingHeight = 560;
@@ -2303,37 +2305,51 @@ function rebuildGroupMaps() {
         }
 
         function startNewBowlingSession() {
-            commitBowlingScoreIfNeeded(true);
-            bowlingFrame = 1;
-            bowlingBallInFrame = 1;
-            bowlingTotalScore = 0;
-            bowlingFrameKnocked = 0;
-            bowlingSessionId = `bowl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-            bowlingSessionSaved = false;
-            buildBowlingBoard();
-        }
+    // 【修復】移除原本開頭的 commitBowlingScoreIfNeeded(true); 避免產生廢料
+    bowlingFrame = 1;
+    bowlingBallInFrame = 1;
+    bowlingTotalScore = 0;
+    bowlingFrameKnocked = 0;
+    bowlingSessionId = `bowl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    bowlingSessionSaved = false;
+    lastSavedBowlingScore = -1;
+    lastSavedBowlingPartial = null;
+    buildBowlingBoard();
+}
 
         async function commitBowlingScoreIfNeeded(isPartialExit = false) {
-            if (!currentPlayerName || isAdminMode || bowlingSessionSaved) return;
-            if (!bowlingSessionId) return;
-            bowlingSessionSaved = true;
-            const framesPlayed = isPartialExit ? Math.min(bowlingConfig.maxFrames, bowlingFrame) : bowlingConfig.maxFrames;
-            const payload = {
-                playerName: currentPlayerName,
-                group: honorUnlockedGroup || unlockedGroup || "",
-                totalScore: Math.max(0, Number(bowlingTotalScore) || 0),
-                framesPlayed,
-                maxFrames: bowlingConfig.maxFrames,
-                pinCount: bowlingConfig.pinCount,
-                partialExit: !!isPartialExit,
-                timestamp: Date.now()
-            };
-            try {
-                await set(ref(db, `bowlingScores/${bowlingSessionId}`), payload);
-            } catch (e) {
-                console.error("儲存保齡球總分失敗:", e);
-            }
-        }
+    if (!currentPlayerName || isAdminMode) return;
+    if (!bowlingSessionId) return;
+    
+    // 防止短時間內重複儲存「完全相同狀態」的紀錄
+    if (bowlingSessionSaved && lastSavedBowlingPartial === isPartialExit && lastSavedBowlingScore === bowlingTotalScore) {
+        return;
+    }
+
+    // 【關鍵修復】如果是中途離開，且完全沒玩過 (第1局且0分)，則不儲存，避免產生廢料紀錄
+    if (isPartialExit && bowlingFrame === 1 && bowlingTotalScore === 0 && bowlingFrameKnocked === 0) {
+        return;
+    }
+
+    const framesPlayed = isPartialExit ? Math.min(bowlingConfig.maxFrames, bowlingFrame) : bowlingConfig.maxFrames;
+    const payload = {
+        playerName: currentPlayerName,
+        group: honorUnlockedGroup || unlockedGroup || "",
+        totalScore: Math.max(0, Number(bowlingTotalScore) || 0),
+        framesPlayed,
+        maxFrames: bowlingConfig.maxFrames,
+        partialExit: !!isPartialExit,
+        timestamp: Date.now()
+    };
+    try {
+        await set(ref(db, `bowlingScores/${bowlingSessionId}`), payload);
+        bowlingSessionSaved = true;
+        lastSavedBowlingScore = bowlingTotalScore;
+        lastSavedBowlingPartial = isPartialExit;
+    } catch (e) {
+        console.error("儲存保齡球總分失敗:", e);
+    }
+}
 
         function finishBowlingFrame() {
             bowlingTotalScore += bowlingFrameKnocked;
