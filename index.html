@@ -536,26 +536,43 @@ onValue(ref(db, "settings/global"), (snap) => {
             });
 
             onValue(ref(db, "settings/bowling"), (snap) => {
-                const b = snap.val() || {};
-                bowlingConfig = {
-                    targetScore: Number(b.targetScore) > 0 ? Number(b.targetScore) : 50,
-                    maxFrames: Number(b.maxFrames) > 0 ? Math.min(10, Number(b.maxFrames)) : 4,
-                    ballsPerFrame: 1,
-                    pinCount: Number(b.pinCount) > 0 ? Math.min(100, Number(b.pinCount)) : 10,
-                    ballImageUrl: b.ballImageUrl || "",
-                    pinImageUrl: b.pinImageUrl || "",
-                    mouseImageUrl: b.mouseImageUrl || "",
-                    mice: Array.isArray(b.mice) && b.mice.length > 0 ? b.mice : [
-                        { y: 0.62, speed: 1.0, direction: 1 },
-                        { y: 0.45, speed: 1.2, direction: -1 }
-                    ]
-                };
-                const titleEl = document.querySelector(".bowling-title");
-                if (titleEl) titleEl.textContent = b.title || "🎳 呆呆保齡球";
-                loadBowlingImages();
-                if (currentMode === "bowling" && currentPlayerName) buildBowlingBoard();
-                else updateBowlingUI();
-            });
+    const b = snap.val() || {};
+    
+    // 記錄舊的倉鼠設定，用來比對是否有變化
+    const prevMiceStr = JSON.stringify(bowlingConfig.mice);
+    
+    bowlingConfig = {
+        targetScore: Number(b.targetScore) > 0 ? Number(b.targetScore) : 50,
+        maxFrames: Number(b.maxFrames) > 0 ? Math.min(10, Number(b.maxFrames)) : 4,
+        ballsPerFrame: 1,
+        pinCount: Number(b.pinCount) > 0 ? Math.min(100, Number(b.pinCount)) : 10,
+        ballImageUrl: b.ballImageUrl || "",
+        pinImageUrl: b.pinImageUrl || "",
+        mouseImageUrl: b.mouseImageUrl || "",
+        mice: Array.isArray(b.mice) && b.mice.length > 0 ? b.mice : [
+            { y: 0.62, speed: 1.0, direction: 1 },
+            { y: 0.45, speed: 1.2, direction: -1 }
+        ]
+    };
+    
+    const newMiceStr = JSON.stringify(bowlingConfig.mice);
+    const miceChanged = prevMiceStr !== newMiceStr;
+
+    // 更新標題
+    const titleEl = document.querySelector(".bowling-title");
+    if (titleEl) titleEl.textContent = b.title || "🎳 呆呆保齡球";
+    
+    loadBowlingImages();
+    
+    // 【核心優化】：如果當前正在玩保齡球，且倉鼠設定有變，只更新倉鼠，不重置遊戲！
+    if (currentMode === "bowling" && currentPlayerName) {
+        if (miceChanged) {
+            setupBowlingMice(); // 即時更新倉鼠位置與速度
+        }
+    } else {
+        updateBowlingUI();
+    }
+});
         }
 
         onAuthStateChanged(auth, (user) => {
