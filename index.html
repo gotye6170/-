@@ -2171,21 +2171,28 @@ function rebuildGroupMaps() {
 }
 
         function setupBowlingPinsForFrame() {
-            const coords = generateTrianglePinPositions(bowlingConfig.pinCount);
-            bowlingPins = coords.map((pt, idx) => ({
-                id: idx,
-                x: pt.x,
-                y: pt.y,
-                vx: 0,
-                vy: 0,
-                spin: 0,
-                vSpin: 0,
-                knocked: false,
-                visible: true,
-                radius: 7
-            }));
-            bowlingFrameKnocked = 0;
-        }
+    const coords = generateTrianglePinPositions(bowlingConfig.pinCount);
+    bowlingPins = coords.map((pt, idx) => ({
+        id: idx,
+        x: pt.x,
+        y: pt.y,
+        vx: 0,
+        vy: 0,
+        spin: 0,
+        vSpin: 0,
+        knocked: false,
+        visible: true,
+        radius: 7,
+        // 新增 3D 物理參數
+        tilt: 0,       // 傾倒角度 (0 = 直立, PI/2 = 完全倒下)
+        vTilt: 0,      // 傾倒速度
+        roll: 0,       // 自身翻滾角度
+        vRoll: 0,      // 翻滾速度
+        flyH: 0,       // 飛起高度 (視覺特效)
+        vFly: 0        // 飛起速度
+    }));
+    bowlingFrameKnocked = 0;
+}
 
         function setupBowlingMice() {
             const cfgMice = Array.isArray(bowlingConfig.mice) ? bowlingConfig.mice : [];
@@ -2430,227 +2437,288 @@ function rebuildGroupMaps() {
             let settleCheckFrames = 0;
 
             function stepBowling() {
-                if (!bowlingCtx) return;
+    if (!bowlingCtx) return;
+    
+    // 1. 障礙物(老鼠)移動
+    for (const m of bowlingMice) {
+        const edges = getLaneEdgesAtY(m.y);
+        const minX = edges.left + m.r * edges.scale + 4;
+        const maxX = edges.right - m.r * edges.scale - 4;
+        m.x += m.vx * edges.scale;
+        if (m.x <= minX) { m.x = minX; m.vx = Math.abs(m.vx); }
+        if (m.x >= maxX) { m.x = maxX; m.vx = -Math.abs(m.vx); }
+    }
 
-                for (const m of bowlingMice) {
-                    const edges = getLaneEdgesAtY(m.y);
-                    const minX = edges.left + m.r * edges.scale + 4;
-                    const maxX = edges.right - m.r * edges.scale - 4;
-                    m.x += m.vx * edges.scale;
-                    if (m.x <= minX) { m.x = minX; m.vx = Math.abs(m.vx); }
-                    if (m.x >= maxX) { m.x = maxX; m.vx = -Math.abs(m.vx); }
-                }
+    // 2. 球瓶 3D 物理移動與翻滾更新
+    let anyPinMoving = false;
+    for (let i = 0; i < bowlingPins.length; i++) {
+        const p = bowlingPins[i];
+        if (!p.visible) continue;
+        
+        // 3D 翻滾與飛起物理更新
+        p.tilt += p.vTilt;
+        p.roll += p.vRoll;
+        p.flyH += p.vFly;
+        p.vFly -= 0.15; // 重力
+        if (p.flyH < 0) { 
+            p.flyH = 0; 
+            p.vFly = 0; 
+            p.vTilt *= 0.85; // 落地摩擦
+            p.vRoll *= 0.85;
+        }
+        
+        // 如果傾倒超過 90 度，視為完全倒下，開始地面滑動
+        if (p.tilt > Math.PI / 2) {
+            p.tilt = Math.PI / 2;
+            p.vx *= 0.92; // 倒地後滑動摩擦較大
+            p.vy *= 0.92;
+            p.vTilt = 0;
+        } else if (Math.hypot(p.vx, p.vy) > 0.08 || p.vTilt > 0.01) {
+            anyPinMoving = true;
+        }
 
-                let anyPinMoving = false;
-                for (let i = 0; i < bowlingPins.length; i++) {
-                    const p = bowlingPins[i];
-                    if (!p.visible) continue;
-                    if (p.knocked || Math.hypot(p.vx, p.vy) > 0.08) {
-                        p.x += p.vx;
-                        p.y += p.vy;
-                        p.spin += p.vSpin;
-                        p.vx *= 0.955;
-                        p.vy *= 0.955;
-                        p.vSpin *= 0.94;
-                        if (Math.hypot(p.vx, p.vy) > 0.12) anyPinMoving = true;
-                        if (p.y < bowlingPitTop + 4 || p.x < 6 || p.x > bowlingWidth - 6 || p.y > bowlingLaneBottom + 12) {
-                            p.visible = false;
-                        }
+        // 平面移動
+        if (p.knocked || Math.hypot(p.vx, p.vy) > 0.08) {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vx *= 0.96; // 空氣阻力
+            p.vy *= 0.96;
+        }
+        
+        // 邊界消失
+        if (p.y < bowlingPitTop + 4 || p.x < 6 || p.x > bowlingWidth - 6 || p.y > bowlingLaneBottom + 12) {
+            p.visible = false;
+        }
+    }
+
+    // 3. 球瓶互撞 (加入翻滾傳遞)
+    for (let i = 0; i < bowlingPins.length; i++) {
+        const a = bowlingPins[i];
+        if (!a.visible) continue;
+        for (let j = i + 1; j < bowlingPins.length; j++) {
+            const b = bowlingPins[j];
+            if (!b.visible) continue;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = a.radius + b.radius;
+            if (dist > 0.001 && dist < minDist) {
+                const nx = dx / dist;
+                const ny = dy / dist;
+                const overlap = (minDist - dist) * 0.5;
+                a.x -= nx * overlap;
+                a.y -= ny * overlap;
+                b.x += nx * overlap;
+                b.y += ny * overlap;
+                const rvx = b.vx - a.vx;
+                const rvy = b.vy - a.vy;
+                const sepVel = rvx * nx + rvy * ny;
+                if (sepVel < 0) {
+                    const impulse = -sepVel * 0.88;
+                    a.vx -= nx * impulse;
+                    a.vy -= ny * impulse;
+                    b.vx += nx * impulse;
+                    b.vy += ny * impulse;
+                    
+                    // 碰撞時傳遞翻滾
+                    const impact = Math.abs(sepVel);
+                    if (!a.knocked && impact > 0.65) {
+                        a.knocked = true;
+                        a.vTilt += impact * 0.08;
+                        a.vRoll += (Math.random() - 0.5) * 0.2;
+                        a.vFly += impact * 0.15;
+                        bowlingFrameKnocked += 1;
+                        updateBowlingUI();
+                    }
+                    if (!b.knocked && impact > 0.65) {
+                        b.knocked = true;
+                        b.vTilt += impact * 0.08;
+                        b.vRoll += (Math.random() - 0.5) * 0.2;
+                        b.vFly += impact * 0.15;
+                        bowlingFrameKnocked += 1;
+                        updateBowlingUI();
                     }
                 }
-
-                for (let i = 0; i < bowlingPins.length; i++) {
-                    const a = bowlingPins[i];
-                    if (!a.visible) continue;
-                    for (let j = i + 1; j < bowlingPins.length; j++) {
-                        const b = bowlingPins[j];
-                        if (!b.visible) continue;
-                        const dx = b.x - a.x;
-                        const dy = b.y - a.y;
-                        const dist = Math.hypot(dx, dy);
-                        const minDist = a.radius + b.radius;
-                        if (dist > 0.001 && dist < minDist) {
-                            const nx = dx / dist;
-                            const ny = dy / dist;
-                            const overlap = (minDist - dist) * 0.5;
-                            a.x -= nx * overlap;
-                            a.y -= ny * overlap;
-                            b.x += nx * overlap;
-                            b.y += ny * overlap;
-
-                            const rvx = b.vx - a.vx;
-                            const rvy = b.vy - a.vy;
-                            const sepVel = rvx * nx + rvy * ny;
-                            if (sepVel < 0) {
-                                const impulse = -sepVel * 0.88;
-                                a.vx -= nx * impulse;
-                                a.vy -= ny * impulse;
-                                b.vx += nx * impulse;
-                                b.vy += ny * impulse;
-                                if (!a.knocked && Math.hypot(a.vx, a.vy) > 0.65) {
-                                    a.knocked = true;
-                                    a.vSpin = (Math.random() - 0.5) * 0.25;
-                                    bowlingFrameKnocked += 1;
-                                    updateBowlingUI();
-                                }
-                                if (!b.knocked && Math.hypot(b.vx, b.vy) > 0.65) {
-                                    b.knocked = true;
-                                    b.vSpin = (Math.random() - 0.5) * 0.25;
-                                    bowlingFrameKnocked += 1;
-                                    updateBowlingUI();
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (bowlingBallState.active) {
-                    bowlingBallState.x += bowlingBallState.vx;
-                    bowlingBallState.y += bowlingBallState.vy;
-                    bowlingBallState.vx *= 0.992;
-                    bowlingBallState.vy *= 0.992;
-                    bowlingBallState.spin += (bowlingBallState.vx * 0.04 - bowlingBallState.vy * 0.05);
-
-                    const edges = getLaneEdgesAtY(bowlingBallState.y);
-                    const scale = getBowlingScale(bowlingBallState.y);
-                    const ballR = bowlingBallState.r * scale;
-
-                    const inLeftGutter = bowlingBallState.x < edges.left + ballR * 0.35;
-                    const inRightGutter = bowlingBallState.x > edges.right - ballR * 0.35;
-                    const hitTop = bowlingBallState.y < bowlingPitTop + ballR * 0.4;
-
-                    if (inLeftGutter || inRightGutter || hitTop) {
-                        bowlingBallState.active = false;
-                        bowlingBallState.vx = 0;
-                        bowlingBallState.vy = 0;
-                        bowlingBallState.y = -999;
-                        if (!bowlingSettleTimer) {
-                            bowlingSettleTimer = setTimeout(() => {
-                                bowlingSettleTimer = null;
-                                finishBowlingFrame();
-                            }, 550);
-                        }
-                    } else {
-                        for (const m of bowlingMice) {
-                            const dx = bowlingBallState.x - m.x;
-                            const dy = bowlingBallState.y - m.y;
-                            const dist = Math.hypot(dx, dy);
-                            const hitR = ballR + m.r * scale;
-                            if (dist > 0.001 && dist < hitR) {
-                                const nx = dx / dist;
-                                const ny = dy / dist;
-                                bowlingBallState.vx = nx * 7.5 + (Math.random() - 0.5) * 2;
-                                bowlingBallState.vy = Math.min(-4.5, ny * 7.5);
-                                playPegSound();
-                            }
-                        }
-
-                        for (const p of bowlingPins) {
-                            if (!p.visible) continue;
-                            const pScale = getBowlingScale(p.y);
-                            const dx = p.x - bowlingBallState.x;
-                            const dy = p.y - bowlingBallState.y;
-                            const dist = Math.hypot(dx, dy);
-                            const hitR = ballR + p.radius * pScale;
-                            if (dist > 0.001 && dist < hitR) {
-                                const nx = dx / dist;
-                                const ny = dy / dist;
-                                p.vx += nx * 7.2 + bowlingBallState.vx * 0.55;
-                                p.vy += ny * 7.2 + bowlingBallState.vy * 0.55;
-                                p.vSpin = (nx * 0.22) + (Math.random() - 0.5) * 0.14;
-                                if (!p.knocked) {
-                                    p.knocked = true;
-                                    bowlingFrameKnocked += 1;
-                                    updateBowlingUI();
-                                }
-                                bowlingBallState.vx *= 0.88;
-                                bowlingBallState.vy *= 0.88;
-                                playPegSound();
-                            }
-                        }
-
-                        const speed = Math.hypot(bowlingBallState.vx, bowlingBallState.vy);
-                        if (speed < 0.35 && !anyPinMoving) {
-                            settleCheckFrames++;
-                            if (settleCheckFrames > 18) {
-                                settleCheckFrames = 0;
-                                bowlingBallState.active = false;
-                                updateBowlingUI();
-                                if (!bowlingSettleTimer) {
-                                    bowlingSettleTimer = setTimeout(() => {
-                                        bowlingSettleTimer = null;
-                                        finishBowlingFrame();
-                                    }, 350);
-                                }
-                            }
-                        } else {
-                            settleCheckFrames = 0;
-                        }
-                    }
-                }
-
-                drawBowlingLane(bowlingCtx, bowlingWidth, bowlingHeight, bowlingLaneLeft, bowlingLaneRight, bowlingLaneTop, bowlingLaneBottom);
-
-                const sortedPins = [...bowlingPins].filter(p => p.visible).sort((a, b) => a.y - b.y);
-                for (const p of sortedPins) {
-                    const s = getBowlingScale(p.y);
-                    const pr = p.radius * s;
-                    const ph = pr * 2.5;
-                    bowlingCtx.save();
-                    bowlingCtx.translate(p.x, p.y);
-                    if (p.knocked) {
-                        drawFallenPin(bowlingCtx, pr, ph, p.spin);
-                    } else {
-                        drawDefaultBowlingPin(bowlingCtx, pr, ph, p.spin);
-                    }
-                    bowlingCtx.restore();
-                }
-
-                for (const m of bowlingMice) {
-                    const s = getBowlingScale(m.y);
-                    bowlingCtx.save();
-                    bowlingCtx.translate(m.x, m.y);
-                    bowlingCtx.scale(s, s);
-                    drawDefaultBowlingMouse(bowlingCtx, m.r);
-                    bowlingCtx.restore();
-                }
-
-                if (bowlingBallState.y > -100) {
-                    const bScale = getBowlingScale(bowlingBallState.y);
-                    const br = bowlingBallState.r * bScale;
-                    bowlingCtx.save();
-                    bowlingCtx.translate(bowlingBallState.x, bowlingBallState.y);
-                    drawDefaultBowlingBall(bowlingCtx, br, bowlingBallState.spin);
-                    bowlingCtx.restore();
-
-                    if (!bowlingBallState.active && bowlingBallState.aimPhase === "aim" && bowlingBallState.isDragging) {
-                        const dx = bowlingBallState.dragCurX - bowlingBallState.dragStartX;
-                        const dy = bowlingBallState.dragCurY - bowlingBallState.dragStartY;
-                        const pullLen = Math.hypot(dx, dy);
-                        if (pullLen >= 8) {
-                            const angle = Math.atan2(-dy, -dx);
-                            const power = Math.min(1, pullLen / 110);
-                            const lineLen = 35 + power * 95;
-                            const endX = bowlingBallState.x + Math.cos(angle) * lineLen;
-                            const endY = bowlingBallState.y + Math.sin(angle) * lineLen;
-                            bowlingCtx.save();
-                            bowlingCtx.strokeStyle = '#ffd700';
-                            bowlingCtx.lineWidth = 2.5;
-                            bowlingCtx.setLineDash([6, 4]);
-                            bowlingCtx.beginPath();
-                            bowlingCtx.moveTo(bowlingBallState.x, bowlingBallState.y);
-                            bowlingCtx.lineTo(endX, endY);
-                            bowlingCtx.stroke();
-                            bowlingCtx.fillStyle = '#ffd700';
-                            bowlingCtx.font = 'bold 11px "Noto Sans TC", sans-serif';
-                            bowlingCtx.fillText(`力道 ${Math.round(power * 100)}%`, endX + 6, endY);
-                            bowlingCtx.restore();
-                        }
-                    }
-                }
-
-                bowlingAnimId = requestAnimationFrame(stepBowling);
             }
+        }
+    }
+
+    // 4. 保齡球移動與碰撞
+    if (bowlingBallState.active) {
+        bowlingBallState.x += bowlingBallState.vx;
+        bowlingBallState.y += bowlingBallState.vy;
+        bowlingBallState.vx *= 0.992;
+        bowlingBallState.vy *= 0.992;
+        bowlingBallState.spin += (bowlingBallState.vx * 0.04 - bowlingBallState.vy * 0.05);
+        
+        const edges = getLaneEdgesAtY(bowlingBallState.y);
+        const scale = getBowlingScale(bowlingBallState.y);
+        const ballR = bowlingBallState.r * scale;
+        const inLeftGutter = bowlingBallState.x < edges.left + ballR * 0.35;
+        const inRightGutter = bowlingBallState.x > edges.right - ballR * 0.35;
+        const hitTop = bowlingBallState.y < bowlingPitTop + ballR * 0.4;
+        
+        if (inLeftGutter || inRightGutter || hitTop) {
+            bowlingBallState.active = false;
+            bowlingBallState.vx = 0;
+            bowlingBallState.vy = 0;
+            bowlingBallState.y = -999;
+            if (!bowlingSettleTimer) {
+                bowlingSettleTimer = setTimeout(() => {
+                    bowlingSettleTimer = null;
+                    finishBowlingFrame();
+                }, 550);
+            }
+        } else {
+            // 球撞老鼠
+            for (const m of bowlingMice) {
+                const dx = bowlingBallState.x - m.x;
+                const dy = bowlingBallState.y - m.y;
+                const dist = Math.hypot(dx, dy);
+                const hitR = ballR + m.r * scale;
+                if (dist > 0.001 && dist < hitR) {
+                    const nx = dx / dist;
+                    const ny = dy / dist;
+                    bowlingBallState.vx = nx * 7.5 + (Math.random() - 0.5) * 2;
+                    bowlingBallState.vy = Math.min(-4.5, ny * 7.5);
+                    playPegSound();
+                }
+            }
+            
+            // 球撞球瓶 (升級 3D 擊飛效果)
+            for (const p of bowlingPins) {
+                if (!p.visible) continue;
+                const pScale = getBowlingScale(p.y);
+                const dx = p.x - bowlingBallState.x;
+                const dy = p.y - bowlingBallState.y;
+                const dist = Math.hypot(dx, dy);
+                const hitR = ballR + p.radius * pScale;
+                if (dist > 0.001 && dist < hitR) {
+                    const nx = dx / dist;
+                    const ny = dy / dist;
+                    const ballSpeed = Math.hypot(bowlingBallState.vx, bowlingBallState.vy);
+                    
+                    // 真實動量傳遞
+                    p.vx += nx * (8.5 + ballSpeed * 0.4); 
+                    p.vy += ny * (8.5 + ballSpeed * 0.4);
+                    
+                    // 3D 擊飛效果
+                    p.vTilt += 0.15 + ballSpeed * 0.02; 
+                    p.vRoll += (Math.random() - 0.5) * 0.6; 
+                    p.vFly += 2.5 + ballSpeed * 0.15; 
+                    
+                    p.vSpin = (nx * 0.22) + (Math.random() - 0.5) * 0.14;
+                    if (!p.knocked) {
+                        p.knocked = true;
+                        bowlingFrameKnocked += 1;
+                        updateBowlingUI();
+                    }
+                    bowlingBallState.vx *= 0.94;
+                    bowlingBallState.vy *= 0.94;
+                    playPegSound();
+                }
+            }
+            
+            const speed = Math.hypot(bowlingBallState.vx, bowlingBallState.vy);
+            if (speed < 0.35 && !anyPinMoving) {
+                settleCheckFrames++;
+                if (settleCheckFrames > 18) {
+                    settleCheckFrames = 0;
+                    bowlingBallState.active = false;
+                    updateBowlingUI();
+                    if (!bowlingSettleTimer) {
+                        bowlingSettleTimer = setTimeout(() => {
+                            bowlingSettleTimer = null;
+                            finishBowlingFrame();
+                        }, 350);
+                    }
+                }
+            } else {
+                settleCheckFrames = 0;
+            }
+        }
+    }
+
+    // 5. 繪製畫面
+    drawBowlingLane(bowlingCtx, bowlingWidth, bowlingHeight, bowlingLaneLeft, bowlingLaneRight, bowlingLaneTop, bowlingLaneBottom);
+    
+    // 繪製球瓶 (升級 3D 透視翻滾)
+    const sortedPins = [...bowlingPins].filter(p => p.visible).sort((a, b) => a.y - b.y);
+    for (const p of sortedPins) {
+        const s = getBowlingScale(p.y);
+        const pr = p.radius * s;
+        const ph = pr * 2.5;
+        
+        bowlingCtx.save();
+        bowlingCtx.translate(p.x, p.y);
+        
+        // 處理飛起高度
+        bowlingCtx.translate(0, -p.flyH * s);
+        
+        // 處理傾倒 (Tilt): 使用 scaleY 模擬透視變矮，並配合 rotate 模擬倒下
+        const tiltFactor = Math.max(0.1, Math.cos(p.tilt)); 
+        bowlingCtx.scale(1, tiltFactor); 
+        bowlingCtx.rotate(p.tilt * 0.6); 
+        
+        // 處理自身翻滾 (Roll)
+        bowlingCtx.rotate(p.roll);
+        
+        if (p.tilt < Math.PI / 2 - 0.2) {
+            draw3DPin(bowlingCtx, pr, ph, p.roll, 0);
+        } else {
+            drawFallenPin(bowlingCtx, pr, ph, p.roll);
+        }
+        
+        bowlingCtx.restore();
+    }
+    
+    // 繪製老鼠
+    for (const m of bowlingMice) {
+        const s = getBowlingScale(m.y);
+        bowlingCtx.save();
+        bowlingCtx.translate(m.x, m.y);
+        bowlingCtx.scale(s, s);
+        drawDefaultBowlingMouse(bowlingCtx, m.r);
+        bowlingCtx.restore();
+    }
+    
+    // 繪製保齡球與瞄準線
+    if (bowlingBallState.y > -100) {
+        const bScale = getBowlingScale(bowlingBallState.y);
+        const br = bowlingBallState.r * bScale;
+        bowlingCtx.save();
+        bowlingCtx.translate(bowlingBallState.x, bowlingBallState.y);
+        drawDefaultBowlingBall(bowlingCtx, br, bowlingBallState.spin);
+        bowlingCtx.restore();
+        
+        if (!bowlingBallState.active && bowlingBallState.aimPhase === "aim" && bowlingBallState.isDragging) {
+            const dx = bowlingBallState.dragCurX - bowlingBallState.dragStartX;
+            const dy = bowlingBallState.dragCurY - bowlingBallState.dragStartY;
+            const pullLen = Math.hypot(dx, dy);
+            if (pullLen >= 8) {
+                const angle = Math.atan2(-dy, -dx);
+                const power = Math.min(1, pullLen / 110);
+                const lineLen = 35 + power * 95;
+                const endX = bowlingBallState.x + Math.cos(angle) * lineLen;
+                const endY = bowlingBallState.y + Math.sin(angle) * lineLen;
+                bowlingCtx.save();
+                bowlingCtx.strokeStyle = '#ffd700';
+                bowlingCtx.lineWidth = 2.5;
+                bowlingCtx.setLineDash([6, 4]);
+                bowlingCtx.beginPath();
+                bowlingCtx.moveTo(bowlingBallState.x, bowlingBallState.y);
+                bowlingCtx.lineTo(endX, endY);
+                bowlingCtx.stroke();
+                bowlingCtx.fillStyle = '#ffd700';
+                bowlingCtx.font = 'bold 11px "Noto Sans TC", sans-serif';
+                bowlingCtx.fillText(`力道 ${Math.round(power * 100)}%`, endX + 6, endY);
+                bowlingCtx.restore();
+            }
+        }
+    }
+    
+    bowlingAnimId = requestAnimationFrame(stepBowling);
+}
 
             bowlingAnimId = requestAnimationFrame(stepBowling);
         }
