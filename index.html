@@ -475,15 +475,17 @@ onValue(ref(db, "groupSettings"), (snap) => {
                 if (currentPlayerName) updateDrawCountDisplay();
             });
 
-            onValue(ref(db, "settings/global"), (snap) => {
-                const g = snap.val() || {};
-                currentGameMode = g.gameMode || "both";
-                defaultMaxDraws = Number(g.maxDraws) || 1;
-                if (currentPlayerName) {
-                    updateChoiceButtonsVisibility();
-                    updateDrawCountDisplay();
-                }
-            });
+onValue(ref(db, "settings/global"), (snap) => {
+    const g = snap.val() || {};
+    currentGameMode = g.gameMode || "both";
+    defaultMaxDraws = Number(g.maxDraws) || 1;
+    globalSettings = g; // 新增：儲存到全域變數
+    
+    if (currentPlayerName) {
+        updateChoiceButtonsVisibility();
+        updateDrawCountDisplay();
+    }
+});
 
             onValue(ref(db, "settings/sounds"), (snap) => {
                 currentSounds = snap.val() || {};
@@ -576,7 +578,8 @@ function rebuildGroupMaps() {
     });
     allPlayerNames = Array.from(namesSet);
 }
-
+    
+        let globalSettings = {};
         let currentPlayerName = "";
         let isAdminMode = false;
         let currentPrizeUrl = "";
@@ -834,6 +837,12 @@ function rebuildGroupMaps() {
             isPointsAreaOpen = false;
             updateChoiceButtonsVisibility();
             updateDrawCountDisplay();
+                // 新增：強制重新檢查遊戲模式設定
+    const g = (typeof globalSettings !== 'undefined') ? globalSettings : {};
+    if (g.gameMode) {
+        currentGameMode = g.gameMode;
+        updateChoiceButtonsVisibility();
+    }
         }
         window.handleNameChange = handleNameChange;
 
