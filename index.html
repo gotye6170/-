@@ -2707,7 +2707,8 @@ function rebuildGroupMaps() {
     
     bowlingAnimId = requestAnimationFrame(stepBowling);
 }
-
+                bowlingAnimId = requestAnimationFrame(stepBowling); 
+                }
         window.addEventListener("pagehide", () => { commitBowlingScoreIfNeeded(true); });
         window.addEventListener("beforeunload", () => { commitBowlingScoreIfNeeded(true); });
         document.addEventListener("visibilitychange", () => {
