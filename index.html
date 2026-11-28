@@ -324,7 +324,7 @@
                             </div>
                             <div class="bowling-stat">
                                 <span class="bowling-stat-label">本局球數</span>
-                                <span class="bowling-stat-value"><b id="bowlingBallDisplay">1</b>/2</span>
+                                <span class="bowling-stat-value"><b id="bowlingBallDisplay">1</b>/1</span>
                             </div>
                             <div class="bowling-stat">
                                 <span class="bowling-stat-label">本局瓶數</span>
@@ -2301,7 +2301,7 @@ function placePins(params) {
     const { rows, pinAreaTop, rowSpacing, pinSpacing, pinRadius, pinCenterX } = params;
     for (let row = 0; row < rows.length; row++) {
         const rowCount = rows[row];
-        const rowY = pinAreaTop + row * rowSpacing;
+        const rowY = pinAreaTop + (rows.length - 1 - row) * rowSpacing;
         const rowStartX = pinCenterX - (rowCount - 1) * pinSpacing / 2;
         for (let i = 0; i < rowCount; i++) {
             const x = rowStartX + i * pinSpacing;
@@ -3228,6 +3228,37 @@ checkBowlingBallState();
         }
 
         function checkBowlingBallState() {
+    if (bowlingState !== "rolling") { checkBowlingBallState._t = 0; return; }
+    if (!bowlingBall || bowlingBall.isStatic) return;
+
+    const bp = bowlingBall.position;
+    const edges = getLaneEdgesAtY(bp.y);
+    const isGutter = bp.x < edges.left || bp.x > edges.right;
+    const isPit = bp.y < bowlingPitBottom;
+
+    if (isGutter || isPit) {
+        if (bowlingBall) {
+            Matter.Composite.remove(bowlingEngine.world, bowlingBall);
+            bowlingBall = null;
+        }
+        if (bowlingState === "rolling") {
+            bowlingState = "settling";
+            // 給物理 800ms 的時間讓球瓶倒下
+            setTimeout(() => {
+                let newKnocked = 0;
+                for (const p of bowlingPins) {
+                    if (p.gone && !p.counted) { p.counted = true; newKnocked++; }
+                    else if (p.fallen && !p.gone && !p.counted) { p.counted = true; newKnocked++; }
+                }
+                bowlingPinsKnockedThisFrame = newKnocked;
+                bowlingFramePins = newKnocked;
+                bowlingScore += newKnocked;
+                updateBowlingUI();
+                setTimeout(() => { advanceBowlingFrame(); }, 1000);
+            }, 800);
+        }
+        return;
+    }
             // 每幀檢查球瓶是否出界（掉入溝槽或後方凹槽）
             for (const p of bowlingPins) {
                 if (!p.body || p.gone) continue;
@@ -3288,92 +3319,76 @@ checkBowlingBallState();
         }
 
         function endBowlingBall() {
-            if (!bowlingBall) return;
-            if (bowlingState !== "rolling") return;
-            bowlingState = "settling";
+    if (bowlingState !== "rolling") return;
+    bowlingState = "settling";
 
-            // 計算這球打下幾瓶（不含之前已倒的）
-            let newKnocked = 0;
-            for (const p of bowlingPins) {
-                if (p.gone && !p.counted) {
-                    p.counted = true;
-                    newKnocked++;
-                } else if (p.fallen && !p.gone && !p.counted) {
-                    p.counted = true;
-                    newKnocked++;
-                }
-            }
-
-            bowlingPinsKnockedThisFrame += newKnocked;
-            bowlingFramePins = bowlingPinsKnockedThisFrame;
-            bowlingScore += newKnocked * 2;
-            updateBowlingUI();
-
-            const standingCount = bowlingPins.filter(p => !p.fallen && !p.gone && p.body).length;
-
-            if (bowlingBallInFrame === 1) {
-                if (standingCount === 0 && bowlingPins.length > 0) {
-                    bowlingScore += 10;
-                    playStrikeSound();
-                    updateBowlingUI();
-                    setTimeout(() => { advanceBowlingFrame(); }, 1600);
-                    return;
-                }
-                setTimeout(() => {
-                    // 移除所有倒下的瓶，只留站著的
-                    for (const p of bowlingPins) {
-                        if ((p.fallen || p.gone) && p.body) {
-                            Matter.Composite.remove(bowlingEngine.world, p.body);
-                            p.body = null;
-                            p.gone = true;
-                        }
-                    }
-                    resetBowlingBallForNextThrow();
-                    bowlingBallInFrame = 2;
-                    updateBowlingUI();
-                }, 1400);
-            } else {
-                if (standingCount === 0 && bowlingPins.length > 0) {
-                    bowlingScore += 5;
-                    playStrikeSound();
-                }
-                updateBowlingUI();
-                setTimeout(() => { advanceBowlingFrame(); }, 1600);
-            }
+    // 結算這局倒下的球瓶
+    let newKnocked = 0;
+    for (const p of bowlingPins) {
+        if (p.gone && !p.counted) {
+            p.counted = true;
+            newKnocked++;
+        } else if (p.fallen && !p.gone && !p.counted) {
+            p.counted = true;
+            newKnocked++;
         }
+    }
+
+    bowlingPinsKnockedThisFrame = newKnocked;
+    bowlingFramePins = newKnocked;
+    bowlingScore += newKnocked; // 倒幾瓶得幾分
+    updateBowlingUI();
+
+    // 1.6秒後進入下一局
+    setTimeout(() => { advanceBowlingFrame(); }, 1600);
+}
 
         function resetBowlingBallForNextThrow() {
-            if (bowlingBall) {
-                Matter.Body.setStatic(bowlingBall, true);
-                Matter.Body.setPosition(bowlingBall, { x: bowlingBallRestX, y: bowlingBallRestY });
-                Matter.Body.setVelocity(bowlingBall, { x: 0, y: 0 });
-                Matter.Body.setAngularVelocity(bowlingBall, 0);
-                Matter.Body.setAngle(bowlingBall, 0);
-            }
-            bowlingState = "idle";
-        }
+    if (bowlingBall) {
+        Matter.Body.setStatic(bowlingBall, true);
+        Matter.Body.setPosition(bowlingBall, { x: bowlingBallRestX, y: bowlingBallRestY });
+        Matter.Body.setVelocity(bowlingBall, { x: 0, y: 0 });
+        Matter.Body.setAngularVelocity(bowlingBall, 0);
+        Matter.Body.setAngle(bowlingBall, 0);
+    } else {
+        // 球若已消失（進入黑區），則重新創造一顆
+        const inv = { visible: false };
+        bowlingBall = Matter.Bodies.circle(bowlingBallRestX, bowlingBallRestY, bowlingBallRadius, {
+            isStatic: true,
+            restitution: 0.25,
+            friction: 0.02,
+            frictionAir: 0.004,
+            density: 0.0035,
+            slop: 0.01,
+            render: inv,
+            label: 'bowlingBall'
+        });
+        Matter.Composite.add(bowlingEngine.world, bowlingBall);
+    }
+    bowlingState = "idle";
+    checkBowlingBallState._t = 0;
+}
 
         function advanceBowlingFrame() {
-            if (bowlingFrame >= bowlingMaxFrames) {
-                endBowlingGame();
-                return;
-            }
-            bowlingFrame++;
-            bowlingBallInFrame = 1;
-            bowlingFramePins = 0;
-            bowlingPinsKnockedThisFrame = 0;
-            if (!bowlingEngine || !bowlingPinParams) return;
+    if (bowlingFrame >= bowlingMaxFrames) {
+        endBowlingGame();
+        return;
+    }
+    bowlingFrame++;
+    bowlingBallInFrame = 1; // 固定每局只打 1 球
+    bowlingFramePins = 0;
+    bowlingPinsKnockedThisFrame = 0;
+    if (!bowlingEngine || !bowlingPinParams) return;
 
-            for (const p of bowlingPins) {
-                if (p.body) Matter.Composite.remove(bowlingEngine.world, p.body);
-            }
-            bowlingPins = [];
+    // 清除舊球瓶並重新排列
+    for (const p of bowlingPins) {
+        if (p.body) Matter.Composite.remove(bowlingEngine.world, p.body);
+    }
+    bowlingPins = placePins(bowlingPinParams);
 
-            bowlingPins = placePins(bowlingPinParams);
-
-            resetBowlingBallForNextThrow();
-            updateBowlingUI();
-        }
+    resetBowlingBallForNextThrow();
+    updateBowlingUI();
+}
 
         function endBowlingGame() {
             bowlingState = "done";
