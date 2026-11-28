@@ -1776,11 +1776,24 @@ function rebuildGroupMaps() {
         }
 
         function getLaneWidthFactorForPins(pinCount) {
-            const count = Math.max(1, Math.min(100, Number(pinCount) || 10));
-            if (count <= 10) return 0.82;
-            const extra = Math.min(0.15, ((count - 10) / 90) * 0.15);
-            return 0.82 + extra;
-        }
+    const count = Math.max(1, Math.min(100, Number(pinCount) || 10));
+    // 計算最寬排的瓶數
+    let maxRow = 1;
+    let sum = 0;
+    while (sum + maxRow < count) { sum += maxRow; maxRow++; }
+    
+    // 每個瓶子佔用寬度 (直徑 14 + 理想間隙 10 = 24)
+    const unitWidth = 24;
+    const topWidthNeeded = maxRow * unitWidth;
+    
+    // 假設球道底部基礎寬度約為 320
+    const baseBottomWidth = 320;
+    // 計算頂部需要的縮放係數，並保留 15% 邊距
+    let factor = (topWidthNeeded * 1.15) / baseBottomWidth;
+    
+    // 確保最小值，並設定上限防止太誇張
+    return Math.max(0.82, Math.min(1.6, factor));
+}
 
         function getLaneEdgesAtY(y) {
             const w = bowlingLaneRight - bowlingLaneLeft;
@@ -2122,7 +2135,6 @@ function rebuildGroupMaps() {
     let remaining = total;
     let rowSize = 1;
     
-    // 計算行數與每行瓶數
     while (remaining > 0) {
         const countInRow = Math.min(rowSize, remaining);
         rows.push(countInRow);
@@ -2130,37 +2142,37 @@ function rebuildGroupMaps() {
         rowSize++;
     }
     
-    // 反轉陣列，確保最上面一排瓶數最多，最下面一排（1號瓶）只有 1 個
-    rows.reverse(); 
+    rows.reverse(); // 上多下少
     
     const numRows = rows.length;
     const laneH = bowlingLaneBottom - bowlingLaneTop;
     const pitH = laneH * 0.10;
-
-    // 【核心修改】：強制鎖定球瓶區域在球道上方 1/3 左右
-    // 1. 固定 1號瓶（最下面一排）的位置：永遠在球道高度 35% 的地方
-    const deckBottomY = bowlingLaneTop + laneH * 0.35;
     
-    // 2. 固定最上面一排的位置：坑區下方一點點
+    // 1號瓶固定位置
+    const deckBottomY = bowlingLaneTop + laneH * 0.38;
     const deckTopY = bowlingLaneTop + pitH + Math.max(10, laneH * 0.04);
-    
-    // 3. 總跨度固定！無論有多少瓶，都在這個固定區域內均勻分佈
-    const maxDeckSpan = deckBottomY - deckTopY;
-    const rowStepY = numRows > 1 ? maxDeckSpan / (numRows - 1) : 0;
-    
+
+    // 垂直間距：在上方 1/3 區域均勻分佈
+    const availableHeight = deckBottomY - deckTopY;
+    const verticalGap = numRows > 1 ? availableHeight / (numRows - 1) : 0;
+
+    // 水平間距：固定理想值 24px，絕對不壓縮！
+    const horizontalGap = 24;
+
+    const totalTriangleHeight = (numRows - 1) * verticalGap;
+    const actualTopY = deckBottomY - totalTriangleHeight;
+
+    const centerX = (bowlingLaneLeft + bowlingLaneRight) / 2;
     const positions = [];
+    
     for (let rIdx = 0; rIdx < numRows; rIdx++) {
         const countInRow = rows[rIdx];
-        const y = deckTopY + rIdx * rowStepY;
-        const edges = getLaneEdgesAtY(y);
+        const y = actualTopY + rIdx * verticalGap;
+        const startX = centerX - (countInRow - 1) * horizontalGap / 2;
         
-        // 左右間距：根據當前寬度自動適應，避免跑出球道，並保留一點呼吸空間
-        const baseSpacing = Math.max(8, Math.min(22, (edges.width * 0.90) / Math.max(1, countInRow)));
-        
-        const startX = edges.cx - ((countInRow - 1) * baseSpacing) / 2;
         for (let cIdx = 0; cIdx < countInRow; cIdx++) {
             positions.push({
-                x: startX + cIdx * baseSpacing,
+                x: startX + cIdx * horizontalGap,
                 y,
                 row: rIdx,
                 col: cIdx
@@ -2178,18 +2190,11 @@ function rebuildGroupMaps() {
         y: pt.y,
         vx: 0,
         vy: 0,
-        spin: 0,
-        vSpin: 0,
+        spin: 0,       // 目前旋轉角度
+        vSpin: 0,      // 旋轉速度
         knocked: false,
         visible: true,
-        radius: 7,
-        // 新增 3D 物理參數
-        tilt: 0,       // 傾倒角度 (0 = 直立, PI/2 = 完全倒下)
-        vTilt: 0,      // 傾倒速度
-        roll: 0,       // 自身翻滾角度
-        vRoll: 0,      // 翻滾速度
-        flyH: 0,       // 飛起高度 (視覺特效)
-        vFly: 0        // 飛起速度
+        radius: 7
     }));
     bowlingFrameKnocked = 0;
 }
@@ -2449,40 +2454,25 @@ function rebuildGroupMaps() {
         if (m.x >= maxX) { m.x = maxX; m.vx = -Math.abs(m.vx); }
     }
 
-    // 2. 球瓶 3D 物理移動與翻滾更新
+    // 2. 球瓶真實剛體物理移動
     let anyPinMoving = false;
     for (let i = 0; i < bowlingPins.length; i++) {
         const p = bowlingPins[i];
         if (!p.visible) continue;
         
-        // 3D 翻滾與飛起物理更新
-        p.tilt += p.vTilt;
-        p.roll += p.vRoll;
-        p.flyH += p.vFly;
-        p.vFly -= 0.15; // 重力
-        if (p.flyH < 0) { 
-            p.flyH = 0; 
-            p.vFly = 0; 
-            p.vTilt *= 0.85; // 落地摩擦
-            p.vRoll *= 0.85;
-        }
+        // 平移與旋轉
+        p.x += p.vx;
+        p.y += p.vy;
+        p.spin += p.vSpin;
         
-        // 如果傾倒超過 90 度，視為完全倒下，開始地面滑動
-        if (p.tilt > Math.PI / 2) {
-            p.tilt = Math.PI / 2;
-            p.vx *= 0.92; // 倒地後滑動摩擦較大
-            p.vy *= 0.92;
-            p.vTilt = 0;
-        } else if (Math.hypot(p.vx, p.vy) > 0.08 || p.vTilt > 0.01) {
+        // 真實摩擦力 (滑行減速、旋轉減速)
+        p.vx *= 0.95;
+        p.vy *= 0.95;
+        p.vSpin *= 0.92;
+        
+        // 判斷是否還在移動
+        if (Math.hypot(p.vx, p.vy) > 0.08 || Math.abs(p.vSpin) > 0.01) {
             anyPinMoving = true;
-        }
-
-        // 平面移動
-        if (p.knocked || Math.hypot(p.vx, p.vy) > 0.08) {
-            p.x += p.vx;
-            p.y += p.vy;
-            p.vx *= 0.96; // 空氣阻力
-            p.vy *= 0.96;
         }
         
         // 邊界消失
@@ -2491,7 +2481,7 @@ function rebuildGroupMaps() {
         }
     }
 
-    // 3. 球瓶互撞 (加入翻滾傳遞)
+    // 3. 球瓶互撞 (彈性碰撞 + 動量傳遞)
     for (let i = 0; i < bowlingPins.length; i++) {
         const a = bowlingPins[i];
         if (!a.visible) continue;
@@ -2510,6 +2500,7 @@ function rebuildGroupMaps() {
                 a.y -= ny * overlap;
                 b.x += nx * overlap;
                 b.y += ny * overlap;
+                
                 const rvx = b.vx - a.vx;
                 const rvy = b.vy - a.vy;
                 const sepVel = rvx * nx + rvy * ny;
@@ -2520,21 +2511,21 @@ function rebuildGroupMaps() {
                     b.vx += nx * impulse;
                     b.vy += ny * impulse;
                     
-                    // 碰撞時傳遞翻滾
+                    // 碰撞時傳遞旋轉
                     const impact = Math.abs(sepVel);
+                    if (impact > 0.5) {
+                        a.vSpin += (Math.random() - 0.5) * 0.15;
+                        b.vSpin += (Math.random() - 0.5) * 0.15;
+                    }
+                    
+                    // 標記為倒下
                     if (!a.knocked && impact > 0.65) {
                         a.knocked = true;
-                        a.vTilt += impact * 0.08;
-                        a.vRoll += (Math.random() - 0.5) * 0.2;
-                        a.vFly += impact * 0.15;
                         bowlingFrameKnocked += 1;
                         updateBowlingUI();
                     }
                     if (!b.knocked && impact > 0.65) {
                         b.knocked = true;
-                        b.vTilt += impact * 0.08;
-                        b.vRoll += (Math.random() - 0.5) * 0.2;
-                        b.vFly += impact * 0.15;
                         bowlingFrameKnocked += 1;
                         updateBowlingUI();
                     }
@@ -2585,7 +2576,7 @@ function rebuildGroupMaps() {
                 }
             }
             
-            // 球撞球瓶 (升級 3D 擊飛效果)
+            // 球撞球瓶 (真實動量傳遞 + 側向散開)
             for (const p of bowlingPins) {
                 if (!p.visible) continue;
                 const pScale = getBowlingScale(p.y);
@@ -2598,23 +2589,21 @@ function rebuildGroupMaps() {
                     const ny = dy / dist;
                     const ballSpeed = Math.hypot(bowlingBallState.vx, bowlingBallState.vy);
                     
-                    // 真實動量傳遞
-                    p.vx += nx * (8.5 + ballSpeed * 0.4); 
-                    p.vy += ny * (8.5 + ballSpeed * 0.4);
+                    // 給予瓶一個向後 + 側向散開的速度
+                    p.vx += nx * (6.5 + ballSpeed * 0.3) + (Math.random() - 0.5) * 3;
+                    p.vy += ny * (6.5 + ballSpeed * 0.3);
                     
-                    // 3D 擊飛效果
-                    p.vTilt += 0.15 + ballSpeed * 0.02; 
-                    p.vRoll += (Math.random() - 0.5) * 0.6; 
-                    p.vFly += 2.5 + ballSpeed * 0.15; 
+                    // 給予瓶旋轉速度
+                    p.vSpin += (Math.random() - 0.5) * 0.4;
                     
-                    p.vSpin = (nx * 0.22) + (Math.random() - 0.5) * 0.14;
                     if (!p.knocked) {
                         p.knocked = true;
                         bowlingFrameKnocked += 1;
                         updateBowlingUI();
                     }
-                    bowlingBallState.vx *= 0.94;
-                    bowlingBallState.vy *= 0.94;
+                    // 球本身減速
+                    bowlingBallState.vx *= 0.92;
+                    bowlingBallState.vy *= 0.92;
                     playPegSound();
                 }
             }
@@ -2642,7 +2631,7 @@ function rebuildGroupMaps() {
     // 5. 繪製畫面
     drawBowlingLane(bowlingCtx, bowlingWidth, bowlingHeight, bowlingLaneLeft, bowlingLaneRight, bowlingLaneTop, bowlingLaneBottom);
     
-    // 繪製球瓶 (升級 3D 透視翻滾)
+    // 繪製球瓶 (真實 2.5D 滾動效果)
     const sortedPins = [...bowlingPins].filter(p => p.visible).sort((a, b) => a.y - b.y);
     for (const p of sortedPins) {
         const s = getBowlingScale(p.y);
@@ -2652,21 +2641,20 @@ function rebuildGroupMaps() {
         bowlingCtx.save();
         bowlingCtx.translate(p.x, p.y);
         
-        // 處理飛起高度
-        bowlingCtx.translate(0, -p.flyH * s);
+        // 繪製動態陰影 (營造立體感)
+        bowlingCtx.beginPath();
+        bowlingCtx.ellipse(2, 4, pr * 1.1, pr * 0.4, 0, 0, Math.PI * 2);
+        bowlingCtx.fillStyle = 'rgba(0,0,0,0.35)';
+        bowlingCtx.fill();
         
-        // 處理傾倒 (Tilt): 使用 scaleY 模擬透視變矮，並配合 rotate 模擬倒下
-        const tiltFactor = Math.max(0.1, Math.cos(p.tilt)); 
-        bowlingCtx.scale(1, tiltFactor); 
-        bowlingCtx.rotate(p.tilt * 0.6); 
+        bowlingCtx.rotate(p.spin); // 真實旋轉
         
-        // 處理自身翻滾 (Roll)
-        bowlingCtx.rotate(p.roll);
-        
-        if (p.tilt < Math.PI / 2 - 0.2) {
-            draw3DPin(bowlingCtx, pr, ph, p.roll, 0);
+        if (p.knocked || Math.hypot(p.vx, p.vy) > 1.5) {
+            // 倒下或高速移動時，畫側躺的球瓶
+            drawFallenPin(bowlingCtx, pr, ph, p.spin);
         } else {
-            drawFallenPin(bowlingCtx, pr, ph, p.roll);
+            // 直立狀態
+            drawDefaultBowlingPin(bowlingCtx, pr, ph, p.spin);
         }
         
         bowlingCtx.restore();
@@ -2719,9 +2707,6 @@ function rebuildGroupMaps() {
     
     bowlingAnimId = requestAnimationFrame(stepBowling);
 }
-
-            bowlingAnimId = requestAnimationFrame(stepBowling);
-        }
 
         window.addEventListener("pagehide", () => { commitBowlingScoreIfNeeded(true); });
         window.addEventListener("beforeunload", () => { commitBowlingScoreIfNeeded(true); });
