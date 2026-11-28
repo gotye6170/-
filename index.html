@@ -2252,6 +2252,100 @@
             return { left: cx - halfW, right: cx + halfW, width: halfW * 2, cx: cx, scale: scale };
         }
 
+// ---------- 球瓶動態排列 + 倒下視覺 ----------
+function getPinLayout(count) {
+    const rows = [];
+    let remaining = count;
+    let rowSize = 1;
+    while (remaining > 0) {
+        const n = Math.min(rowSize, remaining);
+        rows.push(n);
+        remaining -= n;
+        rowSize++;
+    }
+    return rows;
+}
+
+function computePinLayoutParams(count, laneLeft, laneRight, laneTop, laneBottom, pitBottom, renderWidth) {
+    const rows = getPinLayout(count);
+    const numRows = rows.length;
+    const maxPins = Math.max(...rows);
+    const pinCenterX = (laneLeft + laneRight) / 2;
+
+    const basePinSpacing = (laneRight - laneLeft) * 0.080;
+    const basePinRadius = basePinSpacing * 0.42;
+
+    let pinSpacing, pinRadius;
+    if (maxPins <= 4) {
+        pinSpacing = basePinSpacing;
+        pinRadius = basePinRadius;
+    } else {
+        const lanePhysW = (laneRight - laneLeft) * 0.82;
+        const maxRowWidth = lanePhysW * 0.90;
+        pinSpacing = maxRowWidth / maxPins;
+        pinRadius = pinSpacing * 0.42;
+    }
+
+    const pinAreaTop = pitBottom + 8;
+    const baseRowSpacing = renderWidth * 0.085;
+    const pinAreaMaxHeight = (laneBottom - laneTop) * 0.40;
+    const dynamicRowSpacing = numRows > 1 ? pinAreaMaxHeight / (numRows - 1) : baseRowSpacing;
+    const rowSpacing = Math.min(baseRowSpacing, dynamicRowSpacing);
+
+    return { rows, pinAreaTop, pinSpacing, rowSpacing, pinRadius, pinCenterX, numRows };
+}
+
+function placePins(params) {
+    const Bodies = Matter.Bodies, Composite = Matter.Composite;
+    const pins = [];
+    const { rows, pinAreaTop, rowSpacing, pinSpacing, pinRadius, pinCenterX } = params;
+    for (let row = 0; row < rows.length; row++) {
+        const rowCount = rows[row];
+        const rowY = pinAreaTop + row * rowSpacing;
+        const rowStartX = pinCenterX - (rowCount - 1) * pinSpacing / 2;
+        for (let i = 0; i < rowCount; i++) {
+            const x = rowStartX + i * pinSpacing;
+            const body = Bodies.circle(x, rowY, pinRadius * 0.7, {
+                restitution: 0.18,
+                friction: 0.05,
+                frictionStatic: 0.1,
+                frictionAir: 0.012,
+                density: 0.0018,
+                slop: 0.01,
+                render: { visible: false },
+                label: 'bowlingPin'
+            });
+            Composite.add(bowlingEngine.world, body);
+            pins.push({
+                body, homeX: x, homeY: rowY, homeAngle: 0,
+                radius: pinRadius, fallen: false, gone: false,
+                tilt: 0, fallDir: 0, tilting: false
+            });
+        }
+    }
+    return pins;
+}
+
+function updatePinsTilt() {
+    for (const p of bowlingPins) {
+        if (!p.body || p.gone) continue;
+        if (!p.tilting) {
+            const dx = p.body.position.x - p.homeX;
+            const dy = p.body.position.y - p.homeY;
+            const dist = Math.hypot(dx, dy);
+            if (dist > p.radius * 0.5) {
+                p.tilting = true;
+                p.fallDir = Math.atan2(dy, dx);
+                p.tilt = 0;
+                p.fallen = true;
+            }
+        }
+        if (p.tilting && p.tilt < 1) {
+            p.tilt = Math.min(1, p.tilt + 0.08);
+        }
+    }
+}        
+        
         function drawBowlingLane(ctx, w, h, l, r, t, b) {
             ctx.fillStyle = '#06060c';
             ctx.fillRect(0, 0, w, h);
@@ -2746,69 +2840,29 @@
                 Bodies.rectangle(renderWidth / 2, laneBottom + 40, renderWidth * 3, 80, { isStatic: true, render: inv, restitution: 0.15, friction: 0.1 })
             ]);
 
-            const pinSpacing = renderWidth * 0.080;
-            const rowSpacing = renderWidth * 0.085;
-            const pinRadius = pinSpacing * 0.42;
-            const pinAreaTop = laneTop + renderHeight * 0.10;
-            const pinCenterX = renderWidth / 2;
-            bowlingPinParams = {
-                pinAreaTop: pinAreaTop,
-                pinSpacing: pinSpacing,
-                rowSpacing: rowSpacing,
-                pinRadius: pinRadius,
-                pinCenterX: pinCenterX
-            };
-
-            bowlingPinRadius = pinRadius;
-
-            bowlingBallRestX = renderWidth / 2;
-            bowlingBallRestY = laneBottom - renderHeight * 0.07;
-
             const BALL_RADIUS = renderWidth * 0.036;
-            bowlingBallRadius = BALL_RADIUS;
+bowlingBallRadius = BALL_RADIUS;
+
+bowlingBallRestX = renderWidth / 2;
+bowlingBallRestY = laneBottom - renderHeight * 0.07;
+
+// 和 drawBowlingLane 保持一致的 pit 底部
+const pitH = (laneBottom - laneTop) * 0.10;
+const pitBottom = laneTop + pitH;
+
+// 動態球瓶布局（支援 1~100 顆）
+const pinParams = computePinLayoutParams(
+    bowlingPinCount, laneLeft, laneRight, laneTop, laneBottom, pitBottom, renderWidth
+);
+bowlingPinParams = pinParams;
+bowlingPinRadius = pinParams.pinRadius;
 
             function buildPins() {
-                for (const p of bowlingPins) {
-                    if (p.body) Matter.Composite.remove(bowlingEngine.world, p.body);
-                }
-                bowlingPins = [];
-                let count = 0;
-                const totalToBuild = Math.min(bowlingPinCount, 10);
-                const maxRows = 4;
-                const rowCounts = [1, 2, 3, 4];
-                for (let row = 0; row < maxRows && count < totalToBuild; row++) {
-                    const rowCount = rowCounts[row];
-                    const rowY = pinAreaTop + (maxRows - 1 - row) * rowSpacing;
-                    const rowStartX = pinCenterX - (rowCount - 1) * pinSpacing / 2;
-                    for (let i = 0; i < rowCount && count < totalToBuild; i++) {
-                        const x = rowStartX + i * pinSpacing;
-                        // ★ 用長方體：寬 = pinRadius * 1.6，高 = pinRadius * 5（俯視看是細長）
-                        const body = Matter.Bodies.rectangle(x, rowY, pinRadius * 1.6, pinRadius * 5, {
-                            restitution: 0.18,
-                            friction: 0.05,
-                            frictionStatic: 0.1,
-                            frictionAir: 0.012,
-                            density: 0.0018,
-                            slop: 0.01,
-                            angle: 0,
-                            render: inv,
-                            label: 'bowlingPin',
-                            chamfer: { radius: pinRadius * 0.4 }
-                        });
-                        Matter.Composite.add(bowlingEngine.world, body);
-                        bowlingPins.push({
-                            body: body,
-                            homeX: x,
-                            homeY: rowY,
-                            homeAngle: 0,
-                            radius: pinRadius,
-                            fallen: false,
-                            gone: false
-                        });
-                        count++;
-                    }
-                }
-            }
+    for (const p of bowlingPins) {
+        if (p.body) Matter.Composite.remove(bowlingEngine.world, p.body);
+    }
+    bowlingPins = placePins(bowlingPinParams);
+}
 
             function buildMice() {
                 bowlingMice = [];
@@ -2966,33 +3020,73 @@
                     ctx2d.restore();
                 }
 
-                // === 球瓶（實時物理角度）===
-                const sortedPins = bowlingPins.slice().filter(p => p.body).sort((a, b) => a.body.position.y - b.body.position.y);
+                // === 球瓶（直立 / 倒下 兩種視覺）===
+const sortedPins = bowlingPins.slice().filter(p => p.body).sort((a, b) => a.body.position.y - b.body.position.y);
 
-                for (const p of sortedPins) {
-                    const pos = p.body.position;
-                    const ang = p.body.angle;
-                    const scale = getBowlingScale(pos.y);
-                    const drawR = p.radius * scale;
-                    const pinH = drawR * 3.8;
+for (const p of sortedPins) {
+    const pos = p.body.position;
+    const ang = p.body.angle;
+    const scale = getBowlingScale(pos.y);
+    const drawR = p.radius * scale;
+    const pinH = drawR * 3.8;
+    const tilt = p.tilt || 0;
 
-                    ctx2d.save();
-                    ctx2d.translate(pos.x, pos.y);
-                    ctx2d.rotate(ang);
+    ctx2d.save();
+    ctx2d.translate(pos.x, pos.y);
 
-                    if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) {
-                        const size = drawR * 3.6;
-                        ctx2d.save();
-                        ctx2d.beginPath();
-                        ctx2d.ellipse(0, 0, drawR * 1.1, size * 0.5, 0, 0, Math.PI * 2);
-                        ctx2d.clip();
-                        ctx2d.drawImage(bowlingPinImage, -size / 2, -size / 2, size, size);
-                        ctx2d.restore();
-                    } else {
-                        draw3DPin(ctx2d, drawR, pinH);
-                    }
-                    ctx2d.restore();
-                }
+    if (tilt > 0.01) {
+        // ---- 倒下 / 倒下中 ----
+        const dir = p.fallDir || 0;
+        const sinT = Math.sin(tilt * Math.PI / 2);
+        const cosT = Math.cos(tilt * Math.PI / 2);
+
+        // 陰影：隨倒下進度拉長 + 往倒下方向偏移
+        ctx2d.save();
+        ctx2d.rotate(dir);
+        const shadowLen = drawR * (1.2 + sinT * 2.8);
+        const shadowOffX = sinT * pinH * 0.45;
+        ctx2d.beginPath();
+        ctx2d.ellipse(shadowOffX, 0, shadowLen, drawR * 0.32, 0, 0, Math.PI * 2);
+        ctx2d.fillStyle = `rgba(0,0,0,${0.35 + sinT * 0.25})`;
+        ctx2d.fill();
+        ctx2d.restore();
+
+        // 球瓶本體：往倒下方向壓扁 + 位移（模擬倒下去）
+        ctx2d.save();
+        ctx2d.rotate(dir);
+        ctx2d.translate(sinT * drawR * 1.8, 0);
+        ctx2d.scale(1 + sinT * 0.5, cosT * 0.85 + 0.15);
+
+        if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) {
+            const size = drawR * 3.6;
+            ctx2d.save();
+            ctx2d.beginPath();
+            ctx2d.ellipse(0, 0, drawR * 1.1, size * 0.5, 0, 0, Math.PI * 2);
+            ctx2d.clip();
+            ctx2d.drawImage(bowlingPinImage, -size / 2, -size / 2, size, size);
+            ctx2d.restore();
+        } else {
+            draw3DPin(ctx2d, drawR, pinH);
+        }
+        ctx2d.restore();
+    } else {
+        // ---- 直立 ----
+        ctx2d.rotate(ang);
+        if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) {
+            const size = drawR * 3.6;
+            ctx2d.save();
+            ctx2d.beginPath();
+            ctx2d.ellipse(0, 0, drawR * 1.1, size * 0.5, 0, 0, Math.PI * 2);
+            ctx2d.clip();
+            ctx2d.drawImage(bowlingPinImage, -size / 2, -size / 2, size, size);
+            ctx2d.restore();
+        } else {
+            draw3DPin(ctx2d, drawR, pinH);
+        }
+    }
+
+    ctx2d.restore();
+}
 
                 // === 球 ===
                 if (bowlingBall) {
@@ -3093,7 +3187,8 @@
                     Engine.update(bowlingEngine, dt / sub);
                 }
                 updateBowlingMice();
-                checkBowlingBallState();
+updatePinsTilt();
+checkBowlingBallState();
                 bowlingPhysicsLoopId = requestAnimationFrame(physicsLoop);
             }
             bowlingPhysicsLoopId = requestAnimationFrame(physicsLoop);
@@ -3274,43 +3369,7 @@
             }
             bowlingPins = [];
 
-            const params = bowlingPinParams;
-            const Bodies = Matter.Bodies, Composite = Matter.Composite;
-            let count = 0;
-            const totalToBuild = Math.min(bowlingPinCount, 10);
-            const maxRows = 4;
-            const rowCounts = [1, 2, 3, 4];
-            for (let row = 0; row < maxRows && count < totalToBuild; row++) {
-                const rowCount = rowCounts[row];
-                const rowY = params.pinAreaTop + (maxRows - 1 - row) * params.rowSpacing;
-                const rowStartX = params.pinCenterX - (rowCount - 1) * params.pinSpacing / 2;
-                for (let i = 0; i < rowCount && count < totalToBuild; i++) {
-                    const x = rowStartX + i * params.pinSpacing;
-                    const body = Bodies.rectangle(x, rowY, params.pinRadius * 1.6, params.pinRadius * 5, {
-                        restitution: 0.18,
-                        friction: 0.05,
-                        frictionStatic: 0.1,
-                        frictionAir: 0.012,
-                        density: 0.0018,
-                        slop: 0.01,
-                        angle: 0,
-                        render: { visible: false },
-                        label: 'bowlingPin',
-                        chamfer: { radius: params.pinRadius * 0.4 }
-                    });
-                    Composite.add(bowlingEngine.world, body);
-                    bowlingPins.push({
-                        body: body,
-                        homeX: x,
-                        homeY: rowY,
-                        homeAngle: 0,
-                        radius: params.pinRadius,
-                        fallen: false,
-                        gone: false
-                    });
-                    count++;
-                }
-            }
+            bowlingPins = placePins(bowlingPinParams);
 
             resetBowlingBallForNextThrow();
             updateBowlingUI();
