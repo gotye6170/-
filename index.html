@@ -2082,15 +2082,28 @@ function rebuildGroupMaps() {
         }
 
         function drawDefaultBowlingBall(ctx, r, spin = 0) {
-            if (bowlingBallImgObj && bowlingBallImgObj.complete && bowlingBallImgObj.naturalWidth > 0) {
-                ctx.save();
-                ctx.rotate(spin);
-                ctx.drawImage(bowlingBallImgObj, -r, -r, r * 2, r * 2);
-                ctx.restore();
-                return;
-            }
-            draw3DBall(ctx, r, spin);
-        }
+    // 如果有設定自訂圖片，強制裁切成圓形
+    if (bowlingBallImgObj && bowlingBallImgObj.complete && bowlingBallImgObj.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.clip(); // 關鍵：裁切為圓形，避免圖片變形
+        
+        ctx.rotate(spin);
+        ctx.drawImage(bowlingBallImgObj, -r, -r, r * 2, r * 2);
+        ctx.restore();
+        
+        // 畫一個細邊框讓球體更明顯
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        return;
+    }
+    // 如果沒有自訂圖片，使用預設的 3D 球繪製
+    draw3DBall(ctx, r, spin);
+}
 
         function generateTrianglePinPositions(pinCount) {
     const total = Math.max(1, Math.min(100, Number(pinCount) || 10));
@@ -2104,7 +2117,9 @@ function rebuildGroupMaps() {
         remaining -= countInRow;
         rowSize++;
     }
-    
+            
+    rows.reverse();
+            
     const numRows = rows.length;
     const pitH = (bowlingLaneBottom - bowlingLaneTop) * 0.10;
     const deckTopY = bowlingLaneTop + pitH + Math.max(16, (bowlingLaneBottom - bowlingLaneTop) * 0.05);
