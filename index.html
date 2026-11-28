@@ -202,6 +202,15 @@
             .bowling-stat { min-width: 55px; }
         }
         @media (min-width: 1024px) { .gacha-title { font-size: 3rem; } .gacha-machine { transform: scale(1); margin: 32px auto 32px auto; } }
+        .rank-medal {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    font-weight: 900; font-size: 13px; color: white;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.25);
+}
+.rank-1 { background: linear-gradient(135deg, #ffd700, #f59e0b); border: 2px solid #fff; }
+.rank-2 { background: linear-gradient(135deg, #e5e7eb, #9ca3af); border: 2px solid #fff; }
+.rank-3 { background: linear-gradient(135deg, #fdba74, #ea580c); border: 2px solid #fff; }
     </style>
 </head>
 
@@ -489,6 +498,7 @@ onValue(ref(db, "settings/global"), (snap) => {
     const g = snap.val() || {};
     currentGameMode = g.gameMode || "bowling";
     defaultMaxDraws = Number(g.maxDraws) || 1;
+    defaultMaxBowlingGames = Number(g.maxBowlingGames) || 0;
     
     // 關鍵修改：無論是否已選擇玩家，都強制更新按鈕可見性
     updateChoiceButtonsVisibility();
@@ -625,6 +635,7 @@ function rebuildGroupMaps() {
         let globalDisabledPlayers = {};
         let globalDrawLimits = {};
         let defaultMaxDraws = 1;
+        let defaultMaxBowlingGames = 0;
         let unlockedGroup = null;
         let honorUnlockedGroup = null;
         let currentSounds = {};
@@ -911,6 +922,13 @@ function rebuildGroupMaps() {
 
         window.selectMode = function(mode) {
             if (!currentPlayerName) return;
+            if (mode === "bowling") {
+    const bowlingCount = globalPlayedUsers[currentPlayerName]?.bowlingCount || 0;
+    if (defaultMaxBowlingGames > 0 && bowlingCount >= defaultMaxBowlingGames && !isAdminMode) {
+        showNotice("⚠️", "次數已用完", `你已用完保齡球遊玩次數（${bowlingCount}/${defaultMaxBowlingGames}）。`);
+        return;
+    }
+}
             cleanupPachinko();
             cleanupBowling(true);
             currentMode = mode;
@@ -1060,7 +1078,12 @@ function rebuildGroupMaps() {
             }
             container.innerHTML = rows.slice(0, 20).map((r, idx) => {
                 const timeStr = r.timestamp ? new Date(r.timestamp).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }) : "";
-                return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w-0"><span class="text-xs font-black px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">#${idx + 1}</span><span class="font-bold text-sm text-slate-800 truncate">${r.playerName}</span><span class="text-[11px] text-gray-400">${r.framesPlayed || 0}局</span></div><div class="flex items-center gap-2 flex-shrink-0"><span class="font-black text-base text-amber-600">${Number(r.totalScore) || 0} 分</span><span class="text-[11px] text-gray-400">${timeStr}</span></div></div>`;
+let rankHtml = `<span class="text-xs font-black px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">#${idx + 1}</span>`;
+if (idx === 0) rankHtml = `<span class="rank-medal rank-1">1</span>`;
+else if (idx === 1) rankHtml = `<span class="rank-medal rank-2">2</span>`;
+else if (idx === 2) rankHtml = `<span class="rank-medal rank-3">3</span>`;
+
+return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w-0">${rankHtml}<span class="font-bold text-sm text-slate-800 truncate">${r.playerName}</span><span class="text-[11px] text-gray-400">${r.framesPlayed || 0}局</span></div><div class="flex items-center gap-2 flex-shrink-0"><span class="font-black text-base text-amber-600">${Number(r.totalScore) || 0} 分</span><span class="text-[11px] text-gray-400">${timeStr}</span></div></div>`;
             }).join("");
         }
 
@@ -2343,6 +2366,9 @@ function rebuildGroupMaps() {
     };
     try {
         await set(ref(db, `bowlingScores/${bowlingSessionId}`), payload);
+        if (!isPartialExit && defaultMaxBowlingGames > 0) {
+    await runTransaction(ref(db, `playedUsers/${currentPlayerName}/bowlingCount`), cur => (cur || 0) + 1);
+}
         bowlingSessionSaved = true;
         lastSavedBowlingScore = bowlingTotalScore;
         lastSavedBowlingPartial = isPartialExit;
