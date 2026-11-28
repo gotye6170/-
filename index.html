@@ -202,7 +202,6 @@
 </head>
 
 <body class="p-4 md:p-8 min-h-screen flex flex-col items-center justify-center">
-
     <div id="closedOverlay" style="display:none; position:fixed; inset:0; z-index:9999; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); background:rgba(15,23,42,0.72); align-items:center; justify-content:center; padding:20px;">
         <div style="background:rgba(255,255,255,0.95); border-radius:28px; padding:40px 32px; max-width:360px; width:100%; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,0.3);">
             <div style="font-size:56px; margin-bottom:12px;">🚧</div>
@@ -321,11 +320,11 @@
                         <div class="bowling-info">
                             <div class="bowling-stat">
                                 <span class="bowling-stat-label">局數</span>
-                                <span class="bowling-stat-value"><b id="bowlingFrameDisplay">1</b>/<span id="bowlingMaxFramesDisplay">4</span></span>
+                                <span class="bowling-stat-value"><b id="bowlingFrameDisplay">1</b>/4</span>
                             </div>
                             <div class="bowling-stat">
                                 <span class="bowling-stat-label">本局球數</span>
-                                <span class="bowling-stat-value"><b id="bowlingBallDisplay">1</b>/1</span>
+                                <span class="bowling-stat-value"><b id="bowlingBallDisplay">1</b>/2</span>
                             </div>
                             <div class="bowling-stat">
                                 <span class="bowling-stat-label">本局瓶數</span>
@@ -337,7 +336,7 @@
                             </div>
                         </div>
                         <div class="bowling-target">🎯 目標 <b id="bowlingTargetDisplay">50</b> 分，達標送 1 次扭蛋抽獎！</div>
-                        <div class="bowling-aim-hint">💡 在球上按住拖曳：左右滑動調整位置，往下拉決定力道</div>
+                        <div class="bowling-aim-hint">💡 在球上按住拖曳，往後拉蓄力，放開發射</div>
                     </div>
                 </div>
                 <div id="pointsSystemArea" class="w-full hidden">
@@ -441,7 +440,8 @@
     <button id="soundToggleBtn" onclick="toggleSound()" class="music-control-btn fixed bottom-5 right-5 bg-slate-900 text-cyan-400 text-sm font-bold px-4 py-2 rounded-full shadow-lg border border-cyan-500/30 z-40 transition-all active:scale-95">🔊 音效</button>
 
     <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.0.0/firebase-app.js";
+
+            import { initializeApp } from "https://www.gstatic.com/firebasejs/10.0.0/firebase-app.js";
         import { getDatabase, ref, runTransaction, onValue, get, update, push, set } from "https://www.gstatic.com/firebasejs/10.0.0/firebase-database.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.0.0/firebase-auth.js";
 
@@ -523,16 +523,22 @@
         let bowlingBall = null;
         let bowlingPins = [];
         let bowlingMice = [];
+        let bowlingMouseBodies = [];
         let bowlingRenderLoopId = null;
         let bowlingPhysicsLoopId = null;
-        let bowlingState = "idle"; 
+        let bowlingCheckIntervalId = null;
+        let bowlingState = "idle"; // idle / aiming / rolling / settling / done
         let bowlingFrame = 1;
         let bowlingBallInFrame = 1;
         let bowlingScore = 0;
         let bowlingFramePins = 0;
         let bowlingPinsKnockedThisFrame = 0;
+        let bowlingStrikePending = false;
+        let bowlingSparePending = false;
+        let bowlingPendingBonus = 0;
         let bowlingTargetScore = 50;
         let bowlingMaxFrames = 4;
+        let bowlingBallsPerFrame = 2;
         let bowlingPinCount = 10;
         let bowlingBallImageUrl = null;
         let bowlingPinImageUrl = null;
@@ -541,7 +547,10 @@
         let bowlingPinImage = null;
         let bowlingMouseImage = null;
         let bowlingDragging = false;
-        let bowlingDragPower = 0; // 二段式專用：紀錄往下拉的力量
+        let bowlingDragStartX = 0;
+        let bowlingDragStartY = 0;
+        let bowlingDragCurrentX = 0;
+        let bowlingDragCurrentY = 0;
         let bowlingPinRadius = 10;
         let bowlingBallRadius = 10;
         let bowlingBallRestX = 0;
@@ -555,6 +564,7 @@
         let bowlingAwardedBonus = false;
         let bowlingPitTop = 0;
         let bowlingPitBottom = 0;
+        let bowlingGutterW = 0;
         let bowlingPinParams = null;
 
         let audioCtx = null;
@@ -578,11 +588,14 @@
         function playPegDing(speed) {
             if (!soundEnabled) return;
             if (soundUrls.peg) { try { const audio = new Audio(soundUrls.peg); audio.volume = Math.min(0.6, 0.15 + speed * 0.02); audio.play().catch(() => {}); } catch (e) {} return; }
-            const baseFreq = 1800 + Math.random() * 600; const vol = Math.min(0.22, 0.06 + speed * 0.012);
-            playTone(baseFreq, 0.06, "sine", 0, vol); playTone(baseFreq * 1.5, 0.04, "sine", 0, vol * 0.5);
+            const baseFreq = 1800 + Math.random() * 600;
+            const vol = Math.min(0.22, 0.06 + speed * 0.012);
+            playTone(baseFreq, 0.06, "sine", 0, vol);
+            playTone(baseFreq * 1.5, 0.04, "sine", 0, vol * 0.5);
         }
         function playBowlingRollSound() { if (!soundEnabled) return; playTone(180 + Math.random() * 40, 0.3, "sine", 0, 0.15); }
         function playPinHitSound() { if (!soundEnabled) return; playTone(800 + Math.random() * 400, 0.08, "triangle", 0, 0.18); playTone(1200 + Math.random() * 300, 0.06, "sine", 0.02, 0.12); }
+        function playStrikeSound() { if (!soundEnabled) return; playTone(523.25, 0.12, "triangle", 0, 0.2); playTone(659.25, 0.12, "triangle", 0.12, 0.2); playTone(783.99, 0.12, "triangle", 0.24, 0.2); playTone(1046.5, 0.3, "triangle", 0.36, 0.25); }
         function toggleSound() { soundEnabled = !soundEnabled; document.getElementById("soundToggleBtn").textContent = soundEnabled ? "🔊 音效" : "🔇 靜音"; }
 
         const groupLists = {
@@ -616,13 +629,14 @@
                 const data = snap.val() || {};
                 bowlingTargetScore = Number(data.targetScore) || 50;
                 bowlingMaxFrames = Number(data.maxFrames) || 4;
+                bowlingBallsPerFrame = Number(data.ballsPerFrame) || 2;
                 bowlingPinCount = Number(data.pinCount) || 10;
                 bowlingBallImageUrl = data.ballImageUrl || null;
                 bowlingPinImageUrl = data.pinImageUrl || null;
                 bowlingMouseImageUrl = data.mouseImageUrl || null;
                 bowlingMouseConfig = Array.isArray(data.mice) ? data.mice.slice() : [];
-                const td = document.getElementById("bowlingTargetDisplay"); if (td) td.textContent = bowlingTargetScore;
-                const md = document.getElementById("bowlingMaxFramesDisplay"); if (md) md.textContent = bowlingMaxFrames;
+                const td = document.getElementById("bowlingTargetDisplay");
+                if (td) td.textContent = bowlingTargetScore;
                 if (document.getElementById("bowlingSystemArea").style.display !== "none") buildBowlingBoard();
             });
         }
@@ -634,10 +648,14 @@
             const bowlingBtn = document.querySelector(".choice-btn-bowling");
             if (!drawBtn || !slotBtn || !pachinkoBtn) return;
             const m = gameMode || "both";
-            drawBtn.style.display = (m === "both" || m.includes("gacha")) ? "flex" : "none";
-            slotBtn.style.display = (m === "both" || m.includes("slot")) ? "flex" : "none";
-            pachinkoBtn.style.display = (m === "both" || m.includes("pachinko")) ? "flex" : "none";
-            if (bowlingBtn) bowlingBtn.style.display = (m === "both" || m.includes("bowling")) ? "flex" : "none";
+            const showGacha = m === "both" || m.indexOf("gacha") === 0 || m.indexOf("_gacha") > -1;
+            const showSlot = m === "both" || m === "slot" || m.indexOf("slot") > -1;
+            const showPachinko = m === "both" || m === "pachinko" || m.indexOf("pachinko") > -1;
+            const showBowling = m === "both" || m === "bowling" || m.indexOf("bowling") > -1;
+            drawBtn.style.display = showGacha ? "flex" : "none";
+            slotBtn.style.display = showSlot ? "flex" : "none";
+            pachinkoBtn.style.display = showPachinko ? "flex" : "none";
+            if (bowlingBtn) bowlingBtn.style.display = showBowling ? "flex" : "none";
         }
 
         function updateDrawCountDisplay() {
@@ -1194,7 +1212,11 @@
         // ---------- 彈珠台核心 ----------
         function drawGlassBall(ctx, x, y, r) {
             const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.05, x, y, r);
-            grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)'); grad.addColorStop(0.25, 'rgba(200, 240, 255, 0.55)'); grad.addColorStop(0.6, 'rgba(130, 200, 240, 0.45)'); grad.addColorStop(0.9, 'rgba(80, 150, 220, 0.55)'); grad.addColorStop(1, 'rgba(50, 100, 180, 0.75)');
+            grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+            grad.addColorStop(0.25, 'rgba(200, 240, 255, 0.55)');
+            grad.addColorStop(0.6, 'rgba(130, 200, 240, 0.45)');
+            grad.addColorStop(0.9, 'rgba(80, 150, 220, 0.55)');
+            grad.addColorStop(1, 'rgba(50, 100, 180, 0.75)');
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
             ctx.beginPath(); ctx.arc(x, y, r - 0.5, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(220, 240, 255, 0.85)'; ctx.lineWidth = 1; ctx.stroke();
             ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.35, r * 0.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'; ctx.fill();
@@ -1230,45 +1252,112 @@
         }
         function drawWindmillLocal(ctx, r) {
             ctx.beginPath(); ctx.arc(2, 2, r * 1.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
-            const armLen = r * 1.8; const armW = r * 0.8;
+            const armLen = r * 1.8;
+            const armW = r * 0.8;
             const grad = ctx.createLinearGradient(-armLen, -armLen, armLen, armLen);
             grad.addColorStop(0, '#fceabb'); grad.addColorStop(0.5, '#f8b500'); grad.addColorStop(1, '#b37a00');
-            ctx.fillStyle = grad; ctx.beginPath(); ctx.rect(-armLen, -armW / 2, armLen * 2, armW); ctx.fill(); ctx.beginPath(); ctx.rect(-armW / 2, -armLen, armW, armLen * 2); ctx.fill();
-            ctx.beginPath(); ctx.arc(0, 0, armW * 0.8, 0, Math.PI * 2); ctx.fillStyle = '#fffbd0'; ctx.fill(); ctx.strokeStyle = '#8b6914'; ctx.lineWidth = 1; ctx.stroke();
+            ctx.fillStyle = grad;
+            ctx.beginPath(); ctx.rect(-armLen, -armW / 2, armLen * 2, armW); ctx.fill();
+            ctx.beginPath(); ctx.rect(-armW / 2, -armLen, armW, armLen * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(0, 0, armW * 0.8, 0, Math.PI * 2); ctx.fillStyle = '#fffbd0'; ctx.fill();
+            ctx.strokeStyle = '#8b6914'; ctx.lineWidth = 1; ctx.stroke();
         }
         function drawHamsterLocal(ctx, r, bobPhase) {
-            const bob = Math.sin(bobPhase) * r * 0.15; ctx.save(); ctx.translate(0, bob);
-            ctx.beginPath(); ctx.ellipse(0, r * 0.75, r * 0.9, r * 0.25, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
+            const bob = Math.sin(bobPhase) * r * 0.15;
+            ctx.save();
+            ctx.translate(0, bob);
+            ctx.beginPath();
+            ctx.ellipse(0, r * 0.75, r * 0.9, r * 0.25, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.fill();
             const bodyGrad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
-            bodyGrad.addColorStop(0, '#fff5e0'); bodyGrad.addColorStop(0.55, '#f5c97a'); bodyGrad.addColorStop(1, '#a06820');
-            ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2); ctx.fillStyle = bodyGrad; ctx.fill(); ctx.strokeStyle = 'rgba(80,40,0,0.55)'; ctx.lineWidth = 1; ctx.stroke();
-            ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill(); ctx.stroke();
-            ctx.beginPath(); ctx.arc(r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill(); ctx.stroke();
-            ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(-r * 0.27, -r * 0.14, r * 0.045, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.33, -r * 0.14, r * 0.045, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-            ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.09, 0, Math.PI * 2); ctx.fillStyle = '#7a3020'; ctx.fill();
-            ctx.beginPath(); ctx.arc(-r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
+            bodyGrad.addColorStop(0, '#fff5e0');
+            bodyGrad.addColorStop(0.55, '#f5c97a');
+            bodyGrad.addColorStop(1, '#a06820');
+            ctx.beginPath();
+            ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2);
+            ctx.fillStyle = bodyGrad;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(80,40,0,0.55)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2);
+            ctx.fillStyle = '#f5c97a'; ctx.fill();
+            ctx.strokeStyle = 'rgba(80,40,0,0.5)'; ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2);
+            ctx.fillStyle = '#f5c97a'; ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-r * 0.55, -r * 0.55, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = '#ff90a0'; ctx.fill();
+            ctx.beginPath();
+            ctx.arc(r * 0.55, -r * 0.55, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = '#ff90a0'; ctx.fill();
+            ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = '#000'; ctx.fill();
+            ctx.beginPath(); ctx.arc(r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = '#000'; ctx.fill();
+            ctx.beginPath(); ctx.arc(-r * 0.27, -r * 0.14, r * 0.045, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff'; ctx.fill();
+            ctx.beginPath(); ctx.arc(r * 0.33, -r * 0.14, r * 0.045, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff'; ctx.fill();
+            ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.09, 0, Math.PI * 2);
+            ctx.fillStyle = '#7a3020'; ctx.fill();
+            ctx.beginPath(); ctx.arc(-r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
+            ctx.beginPath(); ctx.arc(r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
             ctx.restore();
         }
         function drawPortalLocal(ctx, r, phase) {
             const t = performance.now() * 0.004 + phase;
             const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.6);
-            glow.addColorStop(0, 'rgba(200,130,255,0.85)'); glow.addColorStop(0.4, 'rgba(140,80,230,0.55)'); glow.addColorStop(1, 'rgba(120,60,220,0)');
-            ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, r * 1.6, 0, Math.PI * 2); ctx.fill();
+            glow.addColorStop(0, 'rgba(200,130,255,0.85)');
+            glow.addColorStop(0.4, 'rgba(140,80,230,0.55)');
+            glow.addColorStop(1, 'rgba(120,60,220,0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath(); ctx.arc(0, 0, r * 1.6, 0, Math.PI * 2); ctx.fill();
             const base = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
-            base.addColorStop(0, '#e0c0ff'); base.addColorStop(0.5, '#9b5de5'); base.addColorStop(1, '#3a1a6a');
-            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = base; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.stroke();
-            for (let i = 0; i < 3; i++) { const rr = r * (0.35 + i * 0.22); const alpha = 0.85 - i * 0.2; ctx.beginPath(); ctx.arc(0, 0, rr, t + i * 1.2, t + i * 1.2 + Math.PI * 1.4); ctx.strokeStyle = `rgba(240,220,255,${alpha})`; ctx.lineWidth = 2.5; ctx.stroke(); }
-            ctx.beginPath(); ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+            base.addColorStop(0, '#e0c0ff');
+            base.addColorStop(0.5, '#9b5de5');
+            base.addColorStop(1, '#3a1a6a');
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fillStyle = base; ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+            for (let i = 0; i < 3; i++) {
+                const rr = r * (0.35 + i * 0.22);
+                const alpha = 0.85 - i * 0.2;
+                ctx.beginPath();
+                ctx.arc(0, 0, rr, t + i * 1.2, t + i * 1.2 + Math.PI * 1.4);
+                ctx.strokeStyle = `rgba(240,220,255,${alpha})`;
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+            }
+            const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.3);
+            cg.addColorStop(0, '#ffffff');
+            cg.addColorStop(1, 'rgba(180,100,255,0.6)');
+            ctx.beginPath(); ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
+            ctx.fillStyle = cg; ctx.fill();
         }
         function drawSpring(ctx, cx, topY, bottomY, radius, turns) {
             ctx.save(); ctx.strokeStyle = '#c0c0c0'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
             const totalH = bottomY - topY; const segs = turns * 24;
             ctx.beginPath();
-            for (let i = 0; i <= segs; i++) { const t = i / segs; const y = topY + t * totalH; const angle = t * turns * Math.PI * 2; const x = cx + Math.sin(angle) * radius; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+            for (let i = 0; i <= segs; i++) {
+                const t = i / segs; const y = topY + t * totalH; const angle = t * turns * Math.PI * 2;
+                const x = cx + Math.sin(angle) * radius;
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            for (let i = 0; i <= segs; i++) {
+                const t = i / segs; const y = topY + t * totalH - 1; const angle = t * turns * Math.PI * 2;
+                const x = cx + Math.sin(angle) * radius - 0.8;
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
             ctx.stroke(); ctx.restore();
         }
         function drawLeverKnob(ctx, cx, cy) {
@@ -1278,60 +1367,102 @@
             ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2);
             const ringGrad = ctx.createRadialGradient(cx - 3, cy - 3, 3, cx, cy, 13);
             ringGrad.addColorStop(0, '#fff4c2'); ringGrad.addColorStop(0.6, '#d4af37'); ringGrad.addColorStop(1, '#8b6914');
-            ctx.fillStyle = ringGrad; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+            ctx.fillStyle = ringGrad; ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
             const ballGrad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 11);
             ballGrad.addColorStop(0, '#ff9a9a'); ballGrad.addColorStop(0.45, '#e02020'); ballGrad.addColorStop(1, '#7a0000');
-            ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fillStyle = ballGrad; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+            ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fillStyle = ballGrad; ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+            ctx.beginPath(); ctx.arc(cx - 4, cy - 4, 3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
         }
+
         function buildArcWallByCircle(engine, cx, cy, R, startAngle, endAngle, thickness, segments) {
             const Bodies = Matter.Bodies; const Composite = Matter.Composite;
             for (let i = 0; i < segments; i++) {
-                const a1 = startAngle + (endAngle - startAngle) * (i / segments); const a2 = startAngle + (endAngle - startAngle) * ((i + 1) / segments);
-                const p1 = { x: cx + R * Math.cos(a1), y: cy + R * Math.sin(a1) }; const p2 = { x: cx + R * Math.cos(a2), y: cy + R * Math.sin(a2) };
+                const a1 = startAngle + (endAngle - startAngle) * (i / segments);
+                const a2 = startAngle + (endAngle - startAngle) * ((i + 1) / segments);
+                const p1 = { x: cx + R * Math.cos(a1), y: cy + R * Math.sin(a1) };
+                const p2 = { x: cx + R * Math.cos(a2), y: cy + R * Math.sin(a2) };
                 const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
                 const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) + thickness * 0.9;
                 const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-                Composite.add(engine.world, Bodies.rectangle(mid.x, mid.y, len, thickness, { isStatic: true, angle: angle, friction: 0, frictionStatic: 0, restitution: 0.2, slop: 0.02, render: { visible: false } }));
+                Composite.add(engine.world, Bodies.rectangle(mid.x, mid.y, len, thickness, {
+                    isStatic: true, angle: angle, friction: 0, frictionStatic: 0, restitution: 0.2, slop: 0.02, render: { visible: false }
+                }));
             }
         }
+
         function drawPachinkoSceneStatic(cctx, renderWidth, renderHeight, pegs, springInfo, railLeft, railRight, railTop, railBottom, arcCx, arcCy, arcR, leftWallX, leftWallTop, leftWallBottom) {
             const wallT = Math.max(10, Math.round(renderWidth * 0.042));
-            const bg = cctx.createLinearGradient(0, 0, 0, renderHeight); bg.addColorStop(0, '#0a1226'); bg.addColorStop(1, '#03050a');
+            const bg = cctx.createLinearGradient(0, 0, 0, renderHeight);
+            bg.addColorStop(0, '#0a1226'); bg.addColorStop(1, '#03050a');
             cctx.fillStyle = bg; cctx.fillRect(0, 0, renderWidth, renderHeight);
             const playBg = cctx.createRadialGradient(renderWidth * 0.4, renderHeight * 0.4, 30, renderWidth * 0.4, renderHeight * 0.4, renderHeight * 0.75);
             playBg.addColorStop(0, 'rgba(40,80,160,0.35)'); playBg.addColorStop(1, 'rgba(0,0,0,0)');
             cctx.fillStyle = playBg; cctx.fillRect(20, 20, renderWidth - 40, renderHeight - 40);
             cctx.fillStyle = 'rgba(200,220,255,0.4)';
-            for (let i = 0; i < 60; i++) { const x = 25 + Math.random() * (renderWidth - 50); const y = 25 + Math.random() * (renderHeight - 50); const rr = Math.random() * 1.4 + 0.2; cctx.beginPath(); cctx.arc(x, y, rr, 0, Math.PI * 2); cctx.fill(); }
+            for (let i = 0; i < 60; i++) {
+                const x = 25 + Math.random() * (renderWidth - 50);
+                const y = 25 + Math.random() * (renderHeight - 50);
+                const rr = Math.random() * 1.4 + 0.2;
+                cctx.beginPath(); cctx.arc(x, y, rr, 0, Math.PI * 2); cctx.fill();
+            }
             const goldGrad = cctx.createLinearGradient(0, 0, renderWidth, renderHeight);
             goldGrad.addColorStop(0, '#f6e27a'); goldGrad.addColorStop(0.4, '#d4af37'); goldGrad.addColorStop(0.7, '#b8860b'); goldGrad.addColorStop(1, '#8b6914');
-            cctx.fillStyle = goldGrad; cctx.fillRect(0, 0, renderWidth, 20); cctx.fillRect(0, renderHeight - 20, renderWidth, 20); cctx.fillRect(0, 0, 20, renderHeight); cctx.fillRect(renderWidth - 20, 0, 20, renderHeight);
+            cctx.fillStyle = goldGrad;
+            cctx.fillRect(0, 0, renderWidth, 20); cctx.fillRect(0, renderHeight - 20, renderWidth, 20);
+            cctx.fillRect(0, 0, 20, renderHeight); cctx.fillRect(renderWidth - 20, 0, 20, renderHeight);
             cctx.strokeStyle = 'rgba(0,0,0,0.7)'; cctx.lineWidth = 3; cctx.strokeRect(21.5, 21.5, renderWidth - 43, renderHeight - 43);
             cctx.strokeStyle = 'rgba(255,255,255,0.35)'; cctx.lineWidth = 1; cctx.strokeRect(20.5, 20.5, renderWidth - 41, renderHeight - 41);
             for (let x = 40; x < renderWidth - 30; x += 42) { drawBulb(cctx, x, 10, 3.5); drawBulb(cctx, x, renderHeight - 10, 3.5); }
             for (let y = 42; y < renderHeight - 30; y += 42) { drawBulb(cctx, 10, y, 3.5); drawBulb(cctx, renderWidth - 10, y, 3.5); }
-            const woodGrad = cctx.createLinearGradient(0, 0, renderWidth, renderHeight); woodGrad.addColorStop(0, '#e0a866'); woodGrad.addColorStop(0.5, '#c07830'); woodGrad.addColorStop(1, '#8b4513');
-            const topY = arcCy - arcR; const topLeftCornerCx = leftWallX + arcR; const topRightCornerCx = railRight - arcR;
-            cctx.save(); cctx.lineCap = 'butt'; cctx.lineJoin = 'round';
+            const woodGrad = cctx.createLinearGradient(0, 0, renderWidth, renderHeight);
+            woodGrad.addColorStop(0, '#e0a866'); woodGrad.addColorStop(0.5, '#c07830'); woodGrad.addColorStop(1, '#8b4513');
+            const topY = arcCy - arcR;
+            const topLeftCornerCx = leftWallX + arcR;
+            const topRightCornerCx = railRight - arcR;
+            cctx.save();
+            cctx.lineCap = 'butt'; cctx.lineJoin = 'round';
             function drawTopFrame(style, lineWidth) {
-                cctx.strokeStyle = style; cctx.lineWidth = lineWidth;
-                cctx.beginPath(); cctx.moveTo(leftWallX, arcCy); cctx.arc(topLeftCornerCx, arcCy, arcR, Math.PI, Math.PI * 1.5); cctx.lineTo(topRightCornerCx, topY); cctx.arc(topRightCornerCx, arcCy, arcR, Math.PI * 1.5, Math.PI * 2); cctx.stroke();
+                cctx.strokeStyle = style;
+                cctx.lineWidth = lineWidth;
+                cctx.beginPath();
+                cctx.moveTo(leftWallX, arcCy);
+                cctx.arc(topLeftCornerCx, arcCy, arcR, Math.PI, Math.PI * 1.5);
+                cctx.lineTo(topRightCornerCx, topY);
+                cctx.arc(topRightCornerCx, arcCy, arcR, Math.PI * 1.5, Math.PI * 2);
+                cctx.stroke();
             }
-            drawTopFrame('rgba(0,0,0,0.6)', wallT + 4); drawTopFrame('rgba(255, 220, 100, 0.25)', wallT + 10); drawTopFrame(woodGrad, wallT);
+            drawTopFrame('rgba(0,0,0,0.6)', wallT + 4);
+            drawTopFrame('rgba(255, 220, 100, 0.25)', wallT + 10);
+            drawTopFrame(woodGrad, wallT);
             cctx.strokeStyle = 'rgba(255,220,160,0.5)'; cctx.lineWidth = 2;
-            cctx.beginPath(); cctx.moveTo(leftWallX, arcCy); cctx.arc(topLeftCornerCx, arcCy, arcR - 3, Math.PI, Math.PI * 1.5); cctx.lineTo(topRightCornerCx, topY + 3); cctx.arc(topRightCornerCx, arcCy, arcR - 3, Math.PI * 1.5, Math.PI * 2); cctx.stroke();
+            cctx.beginPath();
+            cctx.moveTo(leftWallX, arcCy);
+            cctx.arc(topLeftCornerCx, arcCy, arcR - 3, Math.PI, Math.PI * 1.5);
+            cctx.lineTo(topRightCornerCx, topY + 3);
+            cctx.arc(topRightCornerCx, arcCy, arcR - 3, Math.PI * 1.5, Math.PI * 2);
+            cctx.stroke();
             cctx.restore();
-            cctx.fillStyle = woodGrad; cctx.fillRect(leftWallX - wallT / 2, leftWallTop, wallT, leftWallBottom - leftWallTop);
+            cctx.fillStyle = woodGrad;
+            cctx.fillRect(leftWallX - wallT / 2, leftWallTop, wallT, leftWallBottom - leftWallTop);
             cctx.fillStyle = 'rgba(255,220,160,0.6)'; cctx.fillRect(leftWallX - wallT / 2 + 1, leftWallTop, 3, leftWallBottom - leftWallTop);
             cctx.fillStyle = 'rgba(0,0,0,0.4)'; cctx.fillRect(leftWallX + wallT / 2 - 4, leftWallTop, 3, leftWallBottom - leftWallTop);
-            cctx.fillStyle = woodGrad; cctx.fillRect(railRight - wallT / 2, leftWallTop, wallT, railBottom - leftWallTop);
+            cctx.fillStyle = woodGrad;
+            cctx.fillRect(railRight - wallT / 2, leftWallTop, wallT, railBottom - leftWallTop);
             cctx.fillStyle = 'rgba(255,220,160,0.6)'; cctx.fillRect(railRight - wallT / 2 + 1, leftWallTop, 3, railBottom - leftWallTop);
             cctx.fillStyle = 'rgba(0,0,0,0.4)'; cctx.fillRect(railRight + wallT / 2 - 4, leftWallTop, 3, railBottom - leftWallTop);
-            cctx.fillStyle = woodGrad; cctx.fillRect(railLeft - wallT / 2, railTop, wallT, railBottom - railTop);
+            cctx.fillStyle = woodGrad;
+            cctx.fillRect(railLeft - wallT / 2, railTop, wallT, railBottom - railTop);
             cctx.fillStyle = 'rgba(255,220,160,0.6)'; cctx.fillRect(railLeft - wallT / 2 + 1, railTop, 3, railBottom - railTop);
             cctx.fillStyle = 'rgba(0,0,0,0.4)'; cctx.fillRect(railLeft + wallT / 2 - 4, railTop, 3, railBottom - railTop);
-            drawSpring(cctx, springInfo.x, springInfo.topY, springInfo.bottomY, 9, 4.5); drawLeverKnob(cctx, springInfo.x, springInfo.leverY);
-            for (const p of pegs) { if (p.isWindmill) continue; if (p.isRedPin) drawRedBouncyPin(cctx, p.x, p.y, p.r); else drawPeg(cctx, p.x, p.y, p.r); }
+            drawSpring(cctx, springInfo.x, springInfo.topY, springInfo.bottomY, 9, 4.5);
+            drawLeverKnob(cctx, springInfo.x, springInfo.leverY);
+            for (const p of pegs) {
+                if (p.isWindmill) continue;
+                if (p.isRedPin) drawRedBouncyPin(cctx, p.x, p.y, p.r);
+                else drawPeg(cctx, p.x, p.y, p.r);
+            }
         }
 
         function buildPachinkoBoard() {
@@ -1342,83 +1473,221 @@
             if (pachinkoPhysicsLoopId) { cancelAnimationFrame(pachinkoPhysicsLoopId); pachinkoPhysicsLoopId = null; }
             if (pachinkoCheckIntervalId) { clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null; }
             if (pachinkoEngine) { Matter.Engine.clear(pachinkoEngine); pachinkoEngine = null; }
-            pachinkoBall = null; pachinkoBallDropped = false;
+            pachinkoBall = null;
+            pachinkoBallDropped = false;
             const Engine = Matter.Engine, Bodies = Matter.Bodies, Composite = Matter.Composite, Events = Matter.Events, Body = Matter.Body, Constraint = Matter.Constraint;
-            pachinkoEngine = Engine.create(); pachinkoEngine.gravity.y = 0.55; pachinkoEngine.positionIterations = 20; pachinkoEngine.velocityIterations = 20; pachinkoEngine.constraintIterations = 4;
-            let renderWidth = container.clientWidth || 328; if (renderWidth < 260) renderWidth = 260; if (renderWidth > 420) renderWidth = 420;
-            const renderHeight = Math.round(renderWidth * 1.45); const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const canvas = document.createElement("canvas"); canvas.width = Math.round(renderWidth * dpr); canvas.height = Math.round(renderHeight * dpr);
-            canvas.style.display = "block"; canvas.style.maxWidth = "100%"; canvas.style.height = "auto"; canvas.style.background = "#050810"; container.appendChild(canvas);
-            const ctx2d = canvas.getContext("2d"); ctx2d.scale(dpr, dpr);
-            pachinkoRender = { options: { width: renderWidth, height: renderHeight }, canvas: canvas }; pachinkoRenderHeight = renderHeight;
-            const inv = { visible: false }; const FRAME = 20; const playLeft = FRAME; const playRight = renderWidth - FRAME; const playTop = FRAME; const playBottom = renderHeight - FRAME;
+            pachinkoEngine = Engine.create();
+            pachinkoEngine.gravity.y = 0.55;
+            pachinkoEngine.positionIterations = 20;
+            pachinkoEngine.velocityIterations = 20;
+            pachinkoEngine.constraintIterations = 4;
+            let renderWidth = container.clientWidth || 328;
+            if (renderWidth < 260) renderWidth = 260;
+            if (renderWidth > 420) renderWidth = 420;
+            const renderHeight = Math.round(renderWidth * 1.45);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(renderWidth * dpr);
+            canvas.height = Math.round(renderHeight * dpr);
+            canvas.style.display = "block";
+            canvas.style.maxWidth = "100%";
+            canvas.style.height = "auto";
+            canvas.style.background = "#050810";
+            container.appendChild(canvas);
+            const ctx2d = canvas.getContext("2d");
+            ctx2d.scale(dpr, dpr);
+            pachinkoRender = { options: { width: renderWidth, height: renderHeight }, canvas: canvas };
+            pachinkoRenderHeight = renderHeight;
+            const inv = { visible: false };
+            const FRAME = 20;
+            const playLeft = FRAME;
+            const playRight = renderWidth - FRAME;
+            const playTop = FRAME;
+            const playBottom = renderHeight - FRAME;
             Composite.add(pachinkoEngine.world, [
                 Bodies.rectangle(playLeft - 40, renderHeight / 2, 80, renderHeight * 3, { isStatic: true, render: inv, restitution: 0.1, friction: 0 }),
                 Bodies.rectangle(playRight + 40, renderHeight / 2, 80, renderHeight * 3, { isStatic: true, render: inv, restitution: 0.1, friction: 0 }),
                 Bodies.rectangle(renderWidth / 2, playTop - 40, renderWidth * 3, 80, { isStatic: true, render: inv, restitution: 0.1, friction: 0 }),
                 Bodies.rectangle(renderWidth / 2, playBottom + 40, renderWidth * 3, 80, { isStatic: true, render: inv, restitution: 0.1, friction: 0 })
             ]);
-            const wallT = Math.max(10, Math.round(renderWidth * 0.042)); const arcLeftEndX = playLeft + 4; const arcRightEndX = playRight - 4; const arcCx = (arcLeftEndX + arcRightEndX) / 2;
-            const cornerRadius = Math.round(renderWidth * 0.14); const arcR = cornerRadius; const arcCy = playTop + wallT / 2 + cornerRadius;
-            const leftWallX = arcLeftEndX; const leftWallTop = arcCy; const leftWallBottom = Math.round(renderHeight * 0.89);
-            const rightWallX = arcRightEndX; const rightWallBottom = Math.round(renderHeight * 0.89);
-            const railInnerWidth = Math.max(22, Math.round(renderWidth * 0.075)); const innerRailX = rightWallX - wallT / 2 - railInnerWidth - wallT / 2;
-            const innerRailTop = arcCy + Math.round(renderHeight * 0.04); const innerRailBottom = rightWallBottom;
-            const ballRestX = (innerRailX + rightWallX) / 2; const ballRestY = rightWallBottom - 10;
-            const springX = ballRestX; const springTopY = ballRestY + 12; const springBottomY = Math.round(renderHeight * 0.945); const leverY = Math.round(renderHeight * 0.965);
-            pachinkoBallRestX = ballRestX; pachinkoBallRestY = ballRestY; pachinkoRailLeftX = innerRailX;
-            const topLeftCornerCx = arcLeftEndX + cornerRadius; const topRightCornerCx = arcRightEndX - cornerRadius;
+            const wallT = Math.max(10, Math.round(renderWidth * 0.042));
+            const arcLeftEndX = playLeft + 4;
+            const arcRightEndX = playRight - 4;
+            const arcCx = (arcLeftEndX + arcRightEndX) / 2;
+            const cornerRadius = Math.round(renderWidth * 0.14);
+            const arcR = cornerRadius;
+            const arcCy = playTop + wallT / 2 + cornerRadius;
+            const leftWallX = arcLeftEndX;
+            const leftWallTop = arcCy;
+            const leftWallBottom = Math.round(renderHeight * 0.89);
+            const rightWallX = arcRightEndX;
+            const rightWallBottom = Math.round(renderHeight * 0.89);
+            const railInnerWidth = Math.max(22, Math.round(renderWidth * 0.075));
+            const innerRailX = rightWallX - wallT / 2 - railInnerWidth - wallT / 2;
+            const innerRailTop = arcCy + Math.round(renderHeight * 0.04);
+            const innerRailBottom = rightWallBottom;
+            const ballRestX = (innerRailX + rightWallX) / 2;
+            const ballRestY = rightWallBottom - 10;
+            const springX = ballRestX;
+            const springTopY = ballRestY + 12;
+            const springBottomY = Math.round(renderHeight * 0.945);
+            const leverY = Math.round(renderHeight * 0.965);
+            pachinkoBallRestX = ballRestX;
+            pachinkoBallRestY = ballRestY;
+            pachinkoRailLeftX = innerRailX;
+            const topLeftCornerCx = arcLeftEndX + cornerRadius;
+            const topRightCornerCx = arcRightEndX - cornerRadius;
             buildArcWallByCircle(pachinkoEngine, topLeftCornerCx, arcCy, cornerRadius, Math.PI, Math.PI * 1.5, wallT + 4, 16);
             buildArcWallByCircle(pachinkoEngine, topRightCornerCx, arcCy, cornerRadius, Math.PI * 1.5, Math.PI * 2, wallT + 4, 16);
-            Composite.add(pachinkoEngine.world, Bodies.rectangle((arcLeftEndX + arcRightEndX) / 2, playTop + wallT / 2, arcRightEndX - arcLeftEndX - cornerRadius * 2, wallT + 4, { isStatic: true, render: inv, restitution: 0.1, friction: 0 }));
-            Composite.add(pachinkoEngine.world, Bodies.rectangle(leftWallX, (leftWallTop + leftWallBottom) / 2, wallT, leftWallBottom - leftWallTop, { isStatic: true, render: inv, restitution: 0.1, friction: 0, slop: 0.02 }));
-            Composite.add(pachinkoEngine.world, Bodies.rectangle(rightWallX, (leftWallTop + rightWallBottom) / 2, wallT, rightWallBottom - leftWallTop, { isStatic: true, render: inv, restitution: 0.1, friction: 0, slop: 0.02 }));
-            Composite.add(pachinkoEngine.world, Bodies.rectangle(innerRailX, (innerRailTop + innerRailBottom) / 2, wallT, innerRailBottom - innerRailTop, { isStatic: true, render: inv, restitution: 0.1, friction: 0, slop: 0.02 }));
-            Composite.add(pachinkoEngine.world, Bodies.rectangle(ballRestX, ballRestY + 12, railInnerWidth, 10, { isStatic: true, render: inv, restitution: 0.1 }));
-            const pegRadius = Math.max(3, Math.round(renderWidth * 0.013)); const redPinRadius = Math.max(8, Math.round(renderWidth * 0.030)); const BALL_RADIUS = Math.max(5, Math.round(renderWidth * 0.021)); pachinkoBallRadius = BALL_RADIUS;
+            Composite.add(pachinkoEngine.world, Bodies.rectangle(
+                (arcLeftEndX + arcRightEndX) / 2, playTop + wallT / 2,
+                arcRightEndX - arcLeftEndX - cornerRadius * 2, wallT + 4,
+                { isStatic: true, render: inv, restitution: 0.1, friction: 0 }
+            ));
+            Composite.add(pachinkoEngine.world, Bodies.rectangle(
+                leftWallX, (leftWallTop + leftWallBottom) / 2, wallT, leftWallBottom - leftWallTop,
+                { isStatic: true, render: inv, restitution: 0.1, friction: 0, slop: 0.02 }
+            ));
+            Composite.add(pachinkoEngine.world, Bodies.rectangle(
+                rightWallX, (leftWallTop + rightWallBottom) / 2, wallT, rightWallBottom - leftWallTop,
+                { isStatic: true, render: inv, restitution: 0.1, friction: 0, slop: 0.02 }
+            ));
+            Composite.add(pachinkoEngine.world, Bodies.rectangle(
+                innerRailX, (innerRailTop + innerRailBottom) / 2, wallT, innerRailBottom - innerRailTop,
+                { isStatic: true, render: inv, restitution: 0.1, friction: 0, slop: 0.02 }
+            ));
+            Composite.add(pachinkoEngine.world, Bodies.rectangle(
+                ballRestX, ballRestY + 12, railInnerWidth, 10,
+                { isStatic: true, render: inv, restitution: 0.1 }
+            ));
+            const pegRadius = Math.max(3, Math.round(renderWidth * 0.013));
+            const redPinRadius = Math.max(8, Math.round(renderWidth * 0.030));
+            const BALL_RADIUS = Math.max(5, Math.round(renderWidth * 0.021));
+            pachinkoBallRadius = BALL_RADIUS;
             const pegs = [];
-            const areaLeft = leftWallX + wallT / 2 + pegRadius + 2; const areaRight = innerRailX - wallT / 2 - pegRadius - 2;
-            const areaTop = arcCy + Math.round(renderHeight * 0.05); const areaBottom = Math.round(renderHeight * 0.74);
-            const pegCols = 8; const pegRows = 12; const dx = (areaRight - areaLeft) / (pegCols - 1); const dy = (areaBottom - areaTop) / (pegRows - 1);
+            const areaLeft = leftWallX + wallT / 2 + pegRadius + 2;
+            const areaRight = innerRailX - wallT / 2 - pegRadius - 2;
+            const areaTop = arcCy + Math.round(renderHeight * 0.05);
+            const areaBottom = Math.round(renderHeight * 0.74);
+            const pegCols = 8;
+            const pegRows = 12;
+            const dx = (areaRight - areaLeft) / (pegCols - 1);
+            const dy = (areaBottom - areaTop) / (pegRows - 1);
 
             hamsterImage = null;
-            if (hamsterImageUrl) { const img = new Image(); img.crossOrigin = "anonymous"; img.onload = () => { hamsterImage = img; }; img.onerror = () => { console.warn("倉鼠圖片載入失敗，使用預設繪圖"); hamsterImage = null; }; img.src = hamsterImageUrl; }
-            hamsterCaught = false; hamsterArea = { left: leftWallX + wallT, right: innerRailX - wallT, top: arcCy + Math.round(renderHeight * 0.02), bottom: Math.round(renderHeight * 0.78) };
+            if (hamsterImageUrl) {
+                const img = new Image();
+                img.crossOrigin = "anonymous";
+                img.onload = () => { hamsterImage = img; };
+                img.onerror = () => { console.warn("倉鼠圖片載入失敗，使用預設繪圖"); hamsterImage = null; };
+                img.src = hamsterImageUrl;
+            }
+            hamsterCaught = false;
+            hamsterArea = {
+                left: leftWallX + wallT,
+                right: innerRailX - wallT,
+                top: arcCy + Math.round(renderHeight * 0.02),
+                bottom: Math.round(renderHeight * 0.78)
+            };
             if (hamsterPrizeId && lastPrizes && lastPrizes[hamsterPrizeId]) {
                 const hr = Math.max(11, Math.round(renderWidth * 0.038));
-                hamster = { x: areaLeft + (areaRight - areaLeft) * 0.5, y: areaTop + (areaBottom - areaTop) * 0.5, radius: hr, targetX: areaLeft + (areaRight - areaLeft) * 0.5, targetY: areaTop + (areaBottom - areaTop) * 0.5, speed: Math.max(0.5, renderWidth * 0.0022), bobPhase: 0 };
+                hamster = {
+                    x: areaLeft + (areaRight - areaLeft) * 0.5,
+                    y: areaTop + (areaBottom - areaTop) * 0.5,
+                    radius: hr,
+                    targetX: areaLeft + (areaRight - areaLeft) * 0.5,
+                    targetY: areaTop + (areaBottom - areaTop) * 0.5,
+                    speed: Math.max(0.5, renderWidth * 0.0022),
+                    bobPhase: 0
+                };
                 pickHamsterTarget();
-            } else { hamster = null; }
+            } else {
+                hamster = null;
+            }
 
-            portals = []; portalFlashes = []; portalCooldownUntil = 0;
-            { const pr = Math.round(renderWidth * 0.055); portals = [ { ax: areaLeft + dx * 0.5, ay: areaTop + dy * 5.0, bx: areaLeft + dx * 6.5, by: areaTop + dy * 5.0, radius: pr, phase: 0 } ]; }
-            const redPins = [ { x: areaLeft + dx * 2.5, y: areaTop + dy * 3.0, r: redPinRadius }, { x: areaLeft + dx * 5.5, y: areaTop + dy * 7.5, r: redPinRadius } ];
-            const windmills = [ { x: areaLeft + dx * 1.5, y: areaTop + dy * 5.5, r: Math.round(renderWidth * 0.045) }, { x: areaLeft + dx * 6.0, y: areaTop + dy * 2.5, r: Math.round(renderWidth * 0.045) }, { x: areaLeft + dx * 4.0, y: areaTop + dy * 9.5, r: Math.round(renderWidth * 0.045) } ];
+            portals = [];
+            portalFlashes = [];
+            portalCooldownUntil = 0;
+            {
+                const pr = Math.round(renderWidth * 0.055);
+                portals = [
+                    {
+                        ax: areaLeft + dx * 0.5, ay: areaTop + dy * 5.0,
+                        bx: areaLeft + dx * 6.5, by: areaTop + dy * 5.0,
+                        radius: pr, phase: 0
+                    }
+                ];
+            }
+
+            const redPins = [
+                { x: areaLeft + dx * 2.5, y: areaTop + dy * 3.0, r: redPinRadius },
+                { x: areaLeft + dx * 5.5, y: areaTop + dy * 7.5, r: redPinRadius }
+            ];
+            const windmills = [
+                { x: areaLeft + dx * 1.5, y: areaTop + dy * 5.5, r: Math.round(renderWidth * 0.045) },
+                { x: areaLeft + dx * 6.0, y: areaTop + dy * 2.5, r: Math.round(renderWidth * 0.045) },
+                { x: areaLeft + dx * 4.0, y: areaTop + dy * 9.5, r: Math.round(renderWidth * 0.045) }
+            ];
 
             function isNearObstacle(x, y) {
-                for (const w of windmills) if (Math.hypot(x - w.x, y - w.y) < w.r * 1.7 + pegRadius + BALL_RADIUS + 6) return true;
-                for (const rp of redPins) if (Math.hypot(x - rp.x, y - rp.y) < rp.r * 1.6 + pegRadius + BALL_RADIUS + 6) return true;
-                for (const p of portals) { if (Math.hypot(x - p.ax, y - p.ay) < p.radius + pegRadius + BALL_RADIUS + 4) return true; if (Math.hypot(x - p.bx, y - p.by) < p.radius + pegRadius + BALL_RADIUS + 4) return true; }
+                for (const w of windmills) {
+                    const need = w.r * 1.7 + pegRadius + BALL_RADIUS + 6;
+                    if (Math.hypot(x - w.x, y - w.y) < need) return true;
+                }
+                for (const rp of redPins) {
+                    const need = rp.r * 1.6 + pegRadius + BALL_RADIUS + 6;
+                    if (Math.hypot(x - rp.x, y - rp.y) < need) return true;
+                }
+                for (const p of portals) {
+                    const need = p.radius + pegRadius + BALL_RADIUS + 4;
+                    if (Math.hypot(x - p.ax, y - p.ay) < need) return true;
+                    if (Math.hypot(x - p.bx, y - p.by) < need) return true;
+                }
                 return false;
             }
 
             for (let row = 0; row < pegRows; row++) {
-                const y = areaTop + row * dy; const isOdd = row % 2 === 1; const offset = isOdd ? dx / 2 : 0;
+                const y = areaTop + row * dy;
+                const isOdd = row % 2 === 1;
+                const offset = isOdd ? dx / 2 : 0;
                 for (let col = 0; col < pegCols; col++) {
-                    const x = areaLeft + col * dx + offset; if (x > areaRight + 0.5) continue; if (isNearObstacle(x, y)) continue;
-                    Composite.add(pachinkoEngine.world, Bodies.circle(x, y, pegRadius, { isStatic: true, restitution: 0.7, friction: 0, frictionStatic: 0, slop: 0.01, render: inv, label: 'peg' }));
+                    const x = areaLeft + col * dx + offset;
+                    if (x > areaRight + 0.5) continue;
+                    if (isNearObstacle(x, y)) continue;
+                    Composite.add(pachinkoEngine.world, Bodies.circle(x, y, pegRadius, {
+                        isStatic: true, restitution: 0.7, friction: 0, frictionStatic: 0, slop: 0.01, render: inv, label: 'peg'
+                    }));
                     pegs.push({ x, y, r: pegRadius, isWindmill: false, isRedPin: false });
                 }
             }
-            for (const rp of redPins) { Composite.add(pachinkoEngine.world, Bodies.circle(rp.x, rp.y, rp.r, { isStatic: true, restitution: 0.95, friction: 0, frictionStatic: 0, slop: 0.01, render: inv, label: 'redpin' })); pegs.push({ x: rp.x, y: rp.y, r: rp.r, isWindmill: false, isRedPin: true }); }
+            for (const rp of redPins) {
+                Composite.add(pachinkoEngine.world, Bodies.circle(rp.x, rp.y, rp.r, {
+                    isStatic: true, restitution: 0.95, friction: 0, frictionStatic: 0, slop: 0.01, render: inv, label: 'redpin'
+                }));
+                pegs.push({ x: rp.x, y: rp.y, r: rp.r, isWindmill: false, isRedPin: true });
+            }
             const windmillBodies = [];
             for (let wi = 0; wi < windmills.length; wi++) {
                 const w = windmills[wi];
                 const partOpts = { render: inv, label: 'windmill', restitution: 0.9, slop: 0.01, friction: 0, frictionAir: 0.005, density: 0.0008, chamfer: { radius: 2 } };
-                const part1 = Bodies.rectangle(w.x, w.y, w.r * 3.6, w.r * 1.6, partOpts); const part2 = Bodies.rectangle(w.x, w.y, w.r * 1.6, w.r * 3.6, partOpts);
-                const windmillBody = Body.create({ parts: [part1, part2], frictionAir: 0.005, friction: 0, restitution: 0.9, slop: 0.01 });
+                const part1 = Bodies.rectangle(w.x, w.y, w.r * 3.6, w.r * 1.6, partOpts);
+                const part2 = Bodies.rectangle(w.x, w.y, w.r * 1.6, w.r * 3.6, partOpts);
+                const windmillBody = Body.create({
+                    parts: [part1, part2],
+                    frictionAir: 0.005,
+                    friction: 0,
+                    restitution: 0.9,
+                    slop: 0.01
+                });
                 Composite.add(pachinkoEngine.world, windmillBody);
-                Composite.add(pachinkoEngine.world, Constraint.create({ pointA: { x: w.x, y: w.y }, bodyB: windmillBody, length: 0, stiffness: 1, damping: 0.02 }));
+                const pin = Constraint.create({
+                    pointA: { x: w.x, y: w.y },
+                    bodyB: windmillBody,
+                    length: 0,
+                    stiffness: 1,
+                    damping: 0.02
+                });
+                Composite.add(pachinkoEngine.world, pin);
                 const dir = (wi % 2 === 0) ? 1 : -1;
                 windmillBodies.push({ body: windmillBody, r: w.r, spinSpeed: 0.045 * dir });
                 pegs.push({ x: w.x, y: w.y, r: w.r, isWindmill: true, isRedPin: false });
@@ -1430,20 +1699,30 @@
                 const now = Date.now();
                 for (const pair of event.pairs) {
                     const { bodyA, bodyB } = pair;
-                    let other = null; if (bodyA === pachinkoBall) other = bodyB; else if (bodyB === pachinkoBall) other = bodyA; else continue;
+                    let other = null;
+                    if (bodyA === pachinkoBall) other = bodyB;
+                    else if (bodyB === pachinkoBall) other = bodyA;
+                    else continue;
                     if (other.label === 'windmill') {
-                        const v = pachinkoBall.velocity; const speed = Math.hypot(v.x, v.y); if (speed < 1.5) continue;
-                        const rx = pachinkoBall.position.x - other.position.x; const ry = pachinkoBall.position.y - other.position.y; const dist = Math.hypot(rx, ry) || 1;
+                        const v = pachinkoBall.velocity; const speed = Math.hypot(v.x, v.y);
+                        if (speed < 1.5) continue;
+                        const rx = pachinkoBall.position.x - other.position.x;
+                        const ry = pachinkoBall.position.y - other.position.y;
+                        const dist = Math.hypot(rx, ry) || 1;
                         Body.setVelocity(pachinkoBall, { x: v.x + (rx / dist) * 4, y: v.y + (ry / dist) * 4 });
                     }
                     if (other.label === 'redpin') {
-                        const v = pachinkoBall.velocity; const speed = Math.hypot(v.x, v.y); if (speed < 0.5) continue;
-                        const rx = pachinkoBall.position.x - other.position.x; const ry = pachinkoBall.position.y - other.position.y; const dist = Math.hypot(rx, ry) || 1;
+                        const v = pachinkoBall.velocity; const speed = Math.hypot(v.x, v.y);
+                        if (speed < 0.5) continue;
+                        const rx = pachinkoBall.position.x - other.position.x;
+                        const ry = pachinkoBall.position.y - other.position.y;
+                        const dist = Math.hypot(rx, ry) || 1;
                         Body.setVelocity(pachinkoBall, { x: v.x * 0.55 + (rx / dist) * 5, y: v.y * 0.55 + (ry / dist) * 5 });
                     }
                     if (other.label === 'peg' || other.label === 'windmill' || other.label === 'redpin') {
                         if (now - lastPegSoundTime < 45) continue;
-                        const v = pachinkoBall.velocity; const speed = Math.hypot(v.x, v.y); if (speed < 1.2) continue;
+                        const v = pachinkoBall.velocity; const speed = Math.hypot(v.x, v.y);
+                        if (speed < 1.2) continue;
                         playPegDing(speed); lastPegSoundTime = now;
                     }
                 }
@@ -1452,33 +1731,56 @@
             Events.on(pachinkoEngine, 'beforeUpdate', () => {
                 if (!pachinkoBall || pachinkoBall.isStatic) return;
                 const pos = pachinkoBall.position; const r = pachinkoBallRadius;
-                const leftBound = playLeft + 2 + r; const rightBound = playRight - 2 - r; const topBound = playTop + 2 + r; const bottomBound = playBottom - 2 - r;
+                const leftBound = playLeft + 2 + r;
+                const rightBound = playRight - 2 - r;
+                const topBound = playTop + 2 + r;
+                const bottomBound = playBottom - 2 - r;
                 let nx = pos.x, ny = pos.y, needFix = false;
                 if (pos.x < leftBound) { nx = leftBound; needFix = true; }
                 if (pos.x > rightBound) { nx = rightBound; needFix = true; }
                 if (pos.y < topBound) { ny = topBound; needFix = true; }
                 if (pos.y > bottomBound) { ny = bottomBound; needFix = true; }
-                if (needFix) { Body.setPosition(pachinkoBall, { x: nx, y: ny }); const v = pachinkoBall.velocity; Body.setVelocity(pachinkoBall, { x: -v.x * 0.4, y: -v.y * 0.4 }); }
+                if (needFix) {
+                    Body.setPosition(pachinkoBall, { x: nx, y: ny });
+                    const v = pachinkoBall.velocity;
+                    Body.setVelocity(pachinkoBall, { x: -v.x * 0.4, y: -v.y * 0.4 });
+                }
             });
 
-            pachinkoBall = Bodies.circle(ballRestX, ballRestY, BALL_RADIUS, { isStatic: true, restitution: 0.4, friction: 0.001, frictionAir: 0.0018, density: 0.002, slop: 0.01, render: inv });
+            pachinkoBall = Bodies.circle(ballRestX, ballRestY, BALL_RADIUS, {
+                isStatic: true, restitution: 0.4, friction: 0.001, frictionAir: 0.0018, density: 0.002, slop: 0.01, render: inv
+            });
             Composite.add(pachinkoEngine.world, pachinkoBall);
 
             pachinkoBins = []; pachinkoPrizeMap = {};
-            const binTopY = Math.round(renderHeight * 0.79); const binBottomY = rightWallBottom;
-            const binAreaLeft = leftWallX + wallT / 2; const binAreaRight = innerRailX - wallT / 2;
+            const binTopY = Math.round(renderHeight * 0.79);
+            const binBottomY = rightWallBottom;
+            const binAreaLeft = leftWallX + wallT / 2;
+            const binAreaRight = innerRailX - wallT / 2;
             const binAreaWidth = binAreaRight - binAreaLeft;
             let binPrizes = [];
             const useBinLayout = Array.isArray(pachinkoBinLayout) && pachinkoBinLayout.length > 0;
             if (useBinLayout) {
-                for (const pid of pachinkoBinLayout) { const p = lastPrizes?.[pid]; if (!p) continue; if (!Array.isArray(p.groups) || !p.groups.includes(honorUnlockedGroup)) continue; binPrizes.push({ id: pid, data: p }); }
+                for (const pid of pachinkoBinLayout) {
+                    const p = lastPrizes?.[pid]; if (!p) continue;
+                    if (!Array.isArray(p.groups) || !p.groups.includes(honorUnlockedGroup)) continue;
+                    binPrizes.push({ id: pid, data: p });
+                }
             } else {
                 const prizes = [];
-                for (const id in lastPrizes) { const p = lastPrizes[id]; if (!Array.isArray(p.groups) || !p.groups.includes(honorUnlockedGroup)) continue; if (Number(p.quantity || 0) <= 0) continue; const w = Number(p.weight || 0); if (w <= 0) continue; prizes.push({ id, data: p, weight: w }); }
-                binPrizes = prizes; if (prizes.length > pachinkoBinCount) binPrizes = prizes.slice(0, pachinkoBinCount);
+                for (const id in lastPrizes) {
+                    const p = lastPrizes[id];
+                    if (!Array.isArray(p.groups) || !p.groups.includes(honorUnlockedGroup)) continue;
+                    if (Number(p.quantity || 0) <= 0) continue;
+                    const w = Number(p.weight || 0); if (w <= 0) continue;
+                    prizes.push({ id, data: p, weight: w });
+                }
+                binPrizes = prizes;
+                if (prizes.length > pachinkoBinCount) binPrizes = prizes.slice(0, pachinkoBinCount);
             }
             if (binPrizes.length > 0) {
-                const binCount = binPrizes.length; const binWidth = binAreaWidth / binCount;
+                const binCount = binPrizes.length;
+                const binWidth = binAreaWidth / binCount;
                 for (let i = 0; i < binCount; i++) {
                     const binX = binAreaLeft + i * binWidth + binWidth / 2;
                     const prize = binPrizes[i];
@@ -1490,49 +1792,111 @@
                 Composite.add(pachinkoEngine.world, Bodies.rectangle((binAreaLeft + binAreaRight) / 2, binBottomY + 4, binAreaWidth + 20, 12, { isStatic: true, render: inv, friction: 0.1 }));
             }
 
-            const bgCanvas = document.createElement('canvas'); bgCanvas.width = Math.round(renderWidth * dpr); bgCanvas.height = Math.round(renderHeight * dpr);
-            const bctx = bgCanvas.getContext('2d'); bctx.scale(dpr, dpr);
-            drawPachinkoSceneStatic(bctx, renderWidth, renderHeight, pegs, { x: springX, topY: springTopY, bottomY: springBottomY, leverY: leverY }, innerRailX, rightWallX, innerRailTop, innerRailBottom, arcCx, arcCy, arcR, leftWallX, leftWallTop, leftWallBottom);
-            
-            const binColors = [['#ff7aa2', '#c9184a'], ['#f9c74f', '#e07a1f'], ['#90be6d', '#2d6a4f'], ['#4dabf7', '#1864ab'], ['#b197fc', '#5f3dc4'], ['#ffa94d', '#d9480f'], ['#63e6be', '#087f5b'], ['#ff8787', '#c92a2a'], ['#74c0fc', '#1971c2']];
+            const bgCanvas = document.createElement('canvas');
+            bgCanvas.width = Math.round(renderWidth * dpr);
+            bgCanvas.height = Math.round(renderHeight * dpr);
+            const bctx = bgCanvas.getContext('2d');
+            bctx.scale(dpr, dpr);
+            drawPachinkoSceneStatic(bctx, renderWidth, renderHeight, pegs,
+                { x: springX, topY: springTopY, bottomY: springBottomY, leverY: leverY },
+                innerRailX, rightWallX, innerRailTop, innerRailBottom,
+                arcCx, arcCy, arcR, leftWallX, leftWallTop, leftWallBottom);
+
+            const binColors = [
+                ['#ff7aa2', '#c9184a'], ['#f9c74f', '#e07a1f'], ['#90be6d', '#2d6a4f'], ['#4dabf7', '#1864ab'], ['#b197fc', '#5f3dc4'],
+                ['#ffa94d', '#d9480f'], ['#63e6be', '#087f5b'], ['#ff8787', '#c92a2a'], ['#74c0fc', '#1971c2']
+            ];
             const prizeColorMap = {}; let colorIdx = 0;
             for (const bin of pachinkoBins) { if (!prizeColorMap[bin.prizeId]) { prizeColorMap[bin.prizeId] = binColors[colorIdx % binColors.length]; colorIdx++; } }
             for (let i = 0; i < pachinkoBins.length; i++) {
-                const bin = pachinkoBins[i]; const left = bin.x - bin.width / 2 + 4; const top = bin.topY + 3; const w = bin.width - 8; const h = bin.bottomY - bin.topY - 6;
+                const bin = pachinkoBins[i];
+                const left = bin.x - bin.width / 2 + 4;
+                const top = bin.topY + 3;
+                const w = bin.width - 8;
+                const h = bin.bottomY - bin.topY - 6;
                 const colors = prizeColorMap[bin.prizeId] || binColors[0];
-                const bg2 = bctx.createLinearGradient(left, top, left, top + h); bg2.addColorStop(0, colors[0]); bg2.addColorStop(1, colors[1]);
-                bctx.fillStyle = bg2; bctx.fillRect(left, top, w, h); bctx.strokeStyle = 'rgba(255,255,255,0.8)'; bctx.lineWidth = 2; bctx.strokeRect(left, top, w, h);
-                const hl = bctx.createLinearGradient(left, top, left, top + h * 0.4); hl.addColorStop(0, 'rgba(255,255,255,0.5)'); hl.addColorStop(1, 'rgba(255,255,255,0)'); bctx.fillStyle = hl; bctx.fillRect(left, top, w, h * 0.4);
-                const nm = bin.prizeData.name || bin.prizeId; const maxChars = Math.min(nm.length, 4); const sn = nm.slice(0, maxChars);
-                const availH = h - 10; const charSpace = Math.max(11, Math.min(20, Math.floor(availH / Math.max(sn.length, 1)))); const fontSize = Math.max(10, Math.min(16, charSpace - 3));
-                bctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`; bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
-                const totalTextH = sn.length * charSpace; const startY = top + (h - totalTextH) / 2 + charSpace / 2;
-                bctx.shadowColor = 'rgba(0,0,0,0.9)'; bctx.shadowBlur = 4; bctx.shadowOffsetY = 1; bctx.fillStyle = '#ffffff';
+                const bg2 = bctx.createLinearGradient(left, top, left, top + h);
+                bg2.addColorStop(0, colors[0]); bg2.addColorStop(1, colors[1]);
+                bctx.fillStyle = bg2; bctx.fillRect(left, top, w, h);
+                bctx.strokeStyle = 'rgba(255,255,255,0.8)'; bctx.lineWidth = 2;
+                bctx.strokeRect(left, top, w, h);
+                const hl = bctx.createLinearGradient(left, top, left, top + h * 0.4);
+                hl.addColorStop(0, 'rgba(255,255,255,0.5)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+                bctx.fillStyle = hl; bctx.fillRect(left, top, w, h * 0.4);
+                const nm = bin.prizeData.name || bin.prizeId;
+                const maxChars = Math.min(nm.length, 4);
+                const sn = nm.slice(0, maxChars);
+                const availH = h - 10;
+                const charSpace = Math.max(11, Math.min(20, Math.floor(availH / Math.max(sn.length, 1))));
+                const fontSize = Math.max(10, Math.min(16, charSpace - 3));
+                bctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+                bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
+                const totalTextH = sn.length * charSpace;
+                const startY = top + (h - totalTextH) / 2 + charSpace / 2;
+                bctx.shadowColor = 'rgba(0,0,0,0.9)'; bctx.shadowBlur = 4; bctx.shadowOffsetY = 1;
+                bctx.fillStyle = '#ffffff';
                 for (let ci = 0; ci < sn.length; ci++) { bctx.fillText(sn[ci], bin.x, startY + ci * charSpace); }
                 bctx.shadowBlur = 0; bctx.shadowOffsetY = 0;
             }
             if (pachinkoBins.length > 0) {
-                bctx.fillStyle = '#8b4513'; bctx.fillRect(binAreaLeft - 3, binTopY, 6, binBottomY - binTopY); bctx.fillRect(binAreaRight - 3, binTopY, 6, binBottomY - binTopY);
-                const shelfGrad = bctx.createLinearGradient(0, binBottomY, 0, renderHeight - 20); shelfGrad.addColorStop(0, '#d4af37'); shelfGrad.addColorStop(1, '#8b6914');
-                bctx.fillStyle = shelfGrad; bctx.fillRect(20, binBottomY, renderWidth - 40, renderHeight - 20 - binBottomY);
+                bctx.fillStyle = '#8b4513';
+                bctx.fillRect(binAreaLeft - 3, binTopY, 6, binBottomY - binTopY);
+                bctx.fillRect(binAreaRight - 3, binTopY, 6, binBottomY - binTopY);
+                const shelfGrad = bctx.createLinearGradient(0, binBottomY, 0, renderHeight - 20);
+                shelfGrad.addColorStop(0, '#d4af37'); shelfGrad.addColorStop(1, '#8b6914');
+                bctx.fillStyle = shelfGrad;
+                bctx.fillRect(20, binBottomY, renderWidth - 40, renderHeight - 20 - binBottomY);
             }
 
             function renderLoop() {
-                ctx2d.clearRect(0, 0, renderWidth, renderHeight); ctx2d.drawImage(bgCanvas, 0, 0, renderWidth, renderHeight);
-                for (const p of portals) { ctx2d.save(); ctx2d.translate(p.ax, p.ay); drawPortalLocal(ctx2d, p.radius, p.phase); ctx2d.restore(); ctx2d.save(); ctx2d.translate(p.bx, p.by); drawPortalLocal(ctx2d, p.radius, p.phase + Math.PI); ctx2d.restore(); }
+                ctx2d.clearRect(0, 0, renderWidth, renderHeight);
+                ctx2d.drawImage(bgCanvas, 0, 0, renderWidth, renderHeight);
+                for (const p of portals) {
+                    ctx2d.save();
+                    ctx2d.translate(p.ax, p.ay);
+                    drawPortalLocal(ctx2d, p.radius, p.phase);
+                    ctx2d.restore();
+                    ctx2d.save();
+                    ctx2d.translate(p.bx, p.by);
+                    drawPortalLocal(ctx2d, p.radius, p.phase + Math.PI);
+                    ctx2d.restore();
+                }
                 const nowMs = performance.now();
                 for (let i = portalFlashes.length - 1; i >= 0; i--) {
-                    const fl = portalFlashes[i]; const age = nowMs - fl.startTime; if (age > fl.maxAge) { portalFlashes.splice(i, 1); continue; }
-                    const t = age / fl.maxAge; const alpha = 1 - t; const r = 26 + t * 30;
-                    ctx2d.save(); ctx2d.globalAlpha = alpha; const fg = ctx2d.createRadialGradient(fl.x, fl.y, 0, fl.x, fl.y, r);
-                    fg.addColorStop(0, 'rgba(255,255,255,1)'); fg.addColorStop(0.4, 'rgba(200,150,255,0.8)'); fg.addColorStop(1, 'rgba(150,80,220,0)');
-                    ctx2d.fillStyle = fg; ctx2d.beginPath(); ctx2d.arc(fl.x, fl.y, r, 0, Math.PI * 2); ctx2d.fill(); ctx2d.restore();
+                    const fl = portalFlashes[i];
+                    const age = nowMs - fl.startTime;
+                    if (age > fl.maxAge) { portalFlashes.splice(i, 1); continue; }
+                    const t = age / fl.maxAge;
+                    const alpha = 1 - t;
+                    const r = 26 + t * 30;
+                    ctx2d.save();
+                    ctx2d.globalAlpha = alpha;
+                    const fg = ctx2d.createRadialGradient(fl.x, fl.y, 0, fl.x, fl.y, r);
+                    fg.addColorStop(0, 'rgba(255,255,255,1)');
+                    fg.addColorStop(0.4, 'rgba(200,150,255,0.8)');
+                    fg.addColorStop(1, 'rgba(150,80,220,0)');
+                    ctx2d.fillStyle = fg;
+                    ctx2d.beginPath(); ctx2d.arc(fl.x, fl.y, r, 0, Math.PI * 2); ctx2d.fill();
+                    ctx2d.restore();
                 }
-                for (const wm of windmillBodies) { ctx2d.save(); ctx2d.translate(wm.body.position.x, wm.body.position.y); ctx2d.rotate(wm.body.angle); drawWindmillLocal(ctx2d, wm.r); ctx2d.restore(); }
+                for (const wm of windmillBodies) {
+                    ctx2d.save();
+                    ctx2d.translate(wm.body.position.x, wm.body.position.y);
+                    ctx2d.rotate(wm.body.angle);
+                    drawWindmillLocal(ctx2d, wm.r);
+                    ctx2d.restore();
+                }
                 if (hamster && !hamsterCaught) {
-                    ctx2d.save(); ctx2d.translate(hamster.x, hamster.y); const bob = Math.sin(hamster.bobPhase) * hamster.radius * 0.15; ctx2d.translate(0, bob);
-                    if (hamsterImage && hamsterImage.complete && hamsterImage.naturalWidth > 0) { const imgSize = hamster.radius * 2.4; ctx2d.drawImage(hamsterImage, -imgSize / 2, -imgSize / 2, imgSize, imgSize); }
-                    else { drawHamsterLocal(ctx2d, hamster.radius, hamster.bobPhase); }
+                    ctx2d.save();
+                    ctx2d.translate(hamster.x, hamster.y);
+                    const bob = Math.sin(hamster.bobPhase) * hamster.radius * 0.15;
+                    ctx2d.translate(0, bob);
+                    if (hamsterImage && hamsterImage.complete && hamsterImage.naturalWidth > 0) {
+                        const imgSize = hamster.radius * 2.4;
+                        ctx2d.drawImage(hamsterImage, -imgSize / 2, -imgSize / 2, imgSize, imgSize);
+                    } else {
+                        drawHamsterLocal(ctx2d, hamster.radius, hamster.bobPhase);
+                    }
                     ctx2d.restore();
                 }
                 if (pachinkoBall) drawGlassBall(ctx2d, pachinkoBall.position.x, pachinkoBall.position.y, pachinkoBallRadius);
@@ -1542,87 +1906,183 @@
 
             let lastPhysTime = performance.now();
             function physicsLoop(now) {
-                const dt = Math.min(now - lastPhysTime, 33); lastPhysTime = now;
+                const dt = Math.min(now - lastPhysTime, 33);
+                lastPhysTime = now;
                 const sub = 4;
-                for (let i = 0; i < sub; i++) { for (const wm of windmillBodies) { Body.setAngularVelocity(wm.body, wm.spinSpeed); } Engine.update(pachinkoEngine, dt / sub); }
-                updateHamster(); updatePortals(); pachinkoPhysicsLoopId = requestAnimationFrame(physicsLoop);
+                for (let i = 0; i < sub; i++) {
+                    for (const wm of windmillBodies) {
+                        Body.setAngularVelocity(wm.body, wm.spinSpeed);
+                    }
+                    Engine.update(pachinkoEngine, dt / sub);
+                }
+                updateHamster();
+                updatePortals();
+                pachinkoPhysicsLoopId = requestAnimationFrame(physicsLoop);
             }
             pachinkoPhysicsLoopId = requestAnimationFrame(physicsLoop);
         }
 
         function pickHamsterTarget() {
             if (!hamster || !hamsterArea) return;
-            const pad = hamster.radius * 1.2; const w = Math.max(0, hamsterArea.right - hamsterArea.left - pad * 2); const h = Math.max(0, hamsterArea.bottom - hamsterArea.top - pad * 2);
-            hamster.targetX = hamsterArea.left + pad + Math.random() * w; hamster.targetY = hamsterArea.top + pad + Math.random() * h;
+            const pad = hamster.radius * 1.2;
+            const w = Math.max(0, hamsterArea.right - hamsterArea.left - pad * 2);
+            const h = Math.max(0, hamsterArea.bottom - hamsterArea.top - pad * 2);
+            hamster.targetX = hamsterArea.left + pad + Math.random() * w;
+            hamster.targetY = hamsterArea.top + pad + Math.random() * h;
         }
         function updateHamster() {
             if (!hamster || hamsterCaught) return;
-            const dx = hamster.targetX - hamster.x; const dy = hamster.targetY - hamster.y; const dist = Math.hypot(dx, dy);
-            if (dist < 4) { pickHamsterTarget(); } else { hamster.x += (dx / dist) * hamster.speed; hamster.y += (dy / dist) * hamster.speed; }
+            const dx = hamster.targetX - hamster.x;
+            const dy = hamster.targetY - hamster.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 4) {
+                pickHamsterTarget();
+            } else {
+                const nx = dx / dist, ny = dy / dist;
+                hamster.x += nx * hamster.speed;
+                hamster.y += ny * hamster.speed;
+            }
             hamster.bobPhase += 0.12;
             if (pachinkoBall && !pachinkoBall.isStatic && !hamsterCaught) {
-                if (Math.hypot(pachinkoBall.position.x - hamster.x, pachinkoBall.position.y - hamster.y) < pachinkoBallRadius + hamster.radius * 0.85) { hamsterCaught = true; triggerHamsterPrize(); }
+                const pdx = pachinkoBall.position.x - hamster.x;
+                const pdy = pachinkoBall.position.y - hamster.y;
+                const pdist = Math.hypot(pdx, pdy);
+                if (pdist < pachinkoBallRadius + hamster.radius * 0.85) {
+                    hamsterCaught = true;
+                    triggerHamsterPrize();
+                }
             }
         }
         async function triggerHamsterPrize() {
             if (!hamsterPrizeId) return;
-            const prizeData = lastPrizes?.[hamsterPrizeId]; if (!prizeData) { console.warn("倉鼠獎品不存在"); return; }
+            const prizeData = lastPrizes?.[hamsterPrizeId];
+            if (!prizeData) { console.warn("倉鼠獎品不存在"); return; }
             if (pachinkoBall) Matter.Body.setStatic(pachinkoBall, true);
-            if (pachinkoCheckIntervalId) { clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null; }
+            if (pachinkoCheckIntervalId) {
+                clearInterval(pachinkoCheckIntervalId);
+                pachinkoCheckIntervalId = null;
+            }
             try {
                 const qRef = ref(db, `prizes/${hamsterPrizeId}/quantity`);
                 const tx = await runTransaction(qRef, cur => (cur === null || cur <= 0) ? undefined : cur - 1);
-                if (!tx.committed) { alert(`很抱歉，「${prizeData.name}」已無庫存。`); }
-                else {
-                    let code = ""; try { const cs = await get(ref(db, `prizeCodes/${hamsterPrizeId}`)); if (cs.exists()) { const cObj = cs.val(); const used = new Set(Object.values(globalPlayedUsers).map(u => u && u.code).filter(c => c)); const av = Object.values(cObj).filter(c => c && !used.has(c)); if (av.length) code = av[0]; } } catch (e) {}
-                    let awardedPoints = 0; const minP = Number(prizeData.minPoints); const maxP = Number(prizeData.maxPoints);
-                    if (!code && !isNaN(minP) && !isNaN(maxP) && maxP >= minP && maxP > 0) { awardedPoints = Math.floor(Math.random() * (maxP - minP + 1)) + minP; try { await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (cur || 0) + awardedPoints); await push(ref(db, "pendingPoints"), { playerName: currentPlayerName, points: awardedPoints, prizeName: prizeData.name, timestamp: Date.now(), status: "approved", processedAt: Date.now() }); } catch (e) {} code = "點數已自動匯入你的錢包"; }
-                    await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "pachinko-hamster", won: `🐹 倉鼠大放送：${prizeData.name}`, code: code, time: Date.now(), group: honorUnlockedGroup, showOnBoard: true });
+                if (!tx.committed) {
+                    alert(`很抱歉，「${prizeData.name}」已無庫存。`);
+                } else {
+                    let code = "";
+                    try {
+                        const cs = await get(ref(db, `prizeCodes/${hamsterPrizeId}`));
+                        if (cs.exists()) {
+                            const cObj = cs.val();
+                            const used = new Set(Object.values(globalPlayedUsers).map(u => u && u.code).filter(c => c));
+                            const av = Object.values(cObj).filter(c => c && !used.has(c));
+                            if (av.length) code = av[0];
+                        }
+                    } catch (e) {}
+                    let awardedPoints = 0;
+                    const minP = Number(prizeData.minPoints);
+                    const maxP = Number(prizeData.maxPoints);
+                    if (!code && !isNaN(minP) && !isNaN(maxP) && maxP >= minP && maxP > 0) {
+                        awardedPoints = Math.floor(Math.random() * (maxP - minP + 1)) + minP;
+                        try {
+                            await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (cur || 0) + awardedPoints);
+                            await push(ref(db, "pendingPoints"), { playerName: currentPlayerName, points: awardedPoints, prizeName: prizeData.name, timestamp: Date.now(), status: "approved", processedAt: Date.now() });
+                        } catch (e) {}
+                        code = "點數已自動匯入你的錢包";
+                    }
+                    await push(ref(db, `drawRecords/${currentPlayerName}`), {
+                        type: "pachinko-hamster",
+                        won: `🐹 倉鼠大放送：${prizeData.name}`,
+                        code: code,
+                        time: Date.now(),
+                        group: honorUnlockedGroup,
+                        showOnBoard: true
+                    });
                     showSlotWinModal(`🐹 倉鼠大放送：${prizeData.name}`, code, awardedPoints);
                 }
-            } catch (e) { console.error("倉鼠獎處理失敗", e); alert("倉鼠獎處理失敗"); } finally {
-                setTimeout(() => { if (hamster && hamsterArea) { hamster.x = hamsterArea.left + (hamsterArea.right - hamsterArea.left) * 0.5; hamster.y = hamsterArea.top + (hamsterArea.bottom - hamsterArea.top) * 0.5; pickHamsterTarget(); } hamsterCaught = false; resetPachinkoAfterDraw(); }, 100);
+            } catch (e) {
+                console.error("倉鼠獎處理失敗", e);
+                alert("倉鼠獎處理失敗");
+            } finally {
+                setTimeout(() => {
+                    if (hamster && hamsterArea) {
+                        hamster.x = hamsterArea.left + (hamsterArea.right - hamsterArea.left) * 0.5;
+                        hamster.y = hamsterArea.top + (hamsterArea.bottom - hamsterArea.top) * 0.5;
+                        pickHamsterTarget();
+                    }
+                    hamsterCaught = false;
+                    resetPachinkoAfterDraw();
+                }, 100);
             }
         }
         function updatePortals() {
-            if (!pachinkoBall || pachinkoBall.isStatic || Date.now() < portalCooldownUntil) return;
+            if (!pachinkoBall || pachinkoBall.isStatic) return;
+            if (Date.now() < portalCooldownUntil) return;
             const pos = pachinkoBall.position;
             for (const p of portals) {
-                if (Math.hypot(pos.x - p.ax, pos.y - p.ay) < p.radius * 0.7) { teleportBall(p.bx, p.by); return; }
-                if (Math.hypot(pos.x - p.bx, pos.y - p.by) < p.radius * 0.7) { teleportBall(p.ax, p.ay); return; }
+                const da = Math.hypot(pos.x - p.ax, pos.y - p.ay);
+                if (da < p.radius * 0.7) {
+                    teleportBall(p.bx, p.by);
+                    return;
+                }
+                const db2 = Math.hypot(pos.x - p.bx, pos.y - p.by);
+                if (db2 < p.radius * 0.7) {
+                    teleportBall(p.ax, p.ay);
+                    return;
+                }
             }
         }
-        function teleportBall(tx, ty) { portalCooldownUntil = Date.now() + 500; const oldPos = { x: pachinkoBall.position.x, y: pachinkoBall.position.y }; const nowMs = performance.now(); portalFlashes.push({ x: oldPos.x, y: oldPos.y, startTime: nowMs, maxAge: 500 }); portalFlashes.push({ x: tx, y: ty, startTime: nowMs, maxAge: 500 }); Matter.Body.setPosition(pachinkoBall, { x: tx, y: ty }); Matter.Body.setVelocity(pachinkoBall, { x: (Math.random() - 0.5) * 3, y: 2 + Math.random() * 2 }); playPachinkoSound(); }
+        function teleportBall(tx, ty) {
+            portalCooldownUntil = Date.now() + 500;
+            const oldPos = { x: pachinkoBall.position.x, y: pachinkoBall.position.y };
+            const nowMs = performance.now();
+            portalFlashes.push({ x: oldPos.x, y: oldPos.y, startTime: nowMs, maxAge: 500 });
+            portalFlashes.push({ x: tx, y: ty, startTime: nowMs, maxAge: 500 });
+            Matter.Body.setPosition(pachinkoBall, { x: tx, y: ty });
+            Matter.Body.setVelocity(pachinkoBall, { x: (Math.random() - 0.5) * 3, y: 2 + Math.random() * 2 });
+            playPachinkoSound();
+        }
 
         let leverDragging = false, leverStartClientY = 0, leverStartTop = 6, leverCurrentOffset = 0;
         function getPointerClientY(e) { if (e.touches && e.touches.length) return e.touches[0].clientY; if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0].clientY; return e.clientY; }
         function updatePowerDisplay(percent) { const fill = document.getElementById("pachinkoPowerFill"); const text = document.getElementById("pachinkoPowerText"); if (fill) fill.style.width = percent + '%'; if (text) text.textContent = percent; }
         function initPachinkoLever() {
             const track = document.getElementById('pachinkoLeverTrack'); const knob = document.getElementById('pachinkoLeverKnob');
-            if (!track || !knob || track.dataset.bound === '1') return; track.dataset.bound = '1';
+            if (!track || !knob || track.dataset.bound === '1') return;
+            track.dataset.bound = '1';
             function startDrag(e) {
                 if (pachinkoBallDropped) return; if (!currentPlayerName) return;
                 const playerData = globalPlayedUsers[currentPlayerName]; const drawCount = playerData?.drawCount || 0;
-                const limit = getMaxDrawsForPlayer(currentPlayerName); if (!isAdminMode && drawCount >= limit) return;
+                const limit = getMaxDrawsForPlayer(currentPlayerName);
+                if (!isAdminMode && drawCount >= limit) return;
                 leverDragging = true; leverStartClientY = getPointerClientY(e); leverStartTop = knob.offsetTop;
                 knob.style.transition = 'none'; e.preventDefault();
             }
             function moveDrag(e) {
                 if (!leverDragging) return;
                 const clientY = getPointerClientY(e); const dy = clientY - leverStartClientY;
-                let newTop = leverStartTop + dy; const maxTop = track.clientHeight - knob.offsetHeight - 6;
-                newTop = Math.max(6, Math.min(maxTop, newTop)); knob.style.top = newTop + 'px'; leverCurrentOffset = newTop - 6;
-                const powerPercent = Math.round((leverCurrentOffset / (maxTop - 6)) * 100); updatePowerDisplay(powerPercent); e.preventDefault();
+                let newTop = leverStartTop + dy;
+                const maxTop = track.clientHeight - knob.offsetHeight - 6;
+                newTop = Math.max(6, Math.min(maxTop, newTop));
+                knob.style.top = newTop + 'px'; leverCurrentOffset = newTop - 6;
+                const powerPercent = Math.round((leverCurrentOffset / (maxTop - 6)) * 100);
+                updatePowerDisplay(powerPercent); e.preventDefault();
             }
             function endDrag(e) {
-                if (!leverDragging) return; leverDragging = false;
-                const maxTop = track.clientHeight - knob.offsetHeight - 6; const power = Math.max(0, Math.min(1, leverCurrentOffset / (maxTop - 6)));
-                knob.style.transition = 'top 0.25s cubic-bezier(0.4, 0, 0.6, 1)'; knob.style.top = '6px'; leverCurrentOffset = 0; updatePowerDisplay(0);
+                if (!leverDragging) return;
+                leverDragging = false;
+                const maxTop = track.clientHeight - knob.offsetHeight - 6;
+                const power = Math.max(0, Math.min(1, leverCurrentOffset / (maxTop - 6)));
+                knob.style.transition = 'top 0.25s cubic-bezier(0.4, 0, 0.6, 1)';
+                knob.style.top = '6px'; leverCurrentOffset = 0; updatePowerDisplay(0);
                 if (power > 0.02) launchBall(power);
             }
-            track.addEventListener('mousedown', startDrag); track.addEventListener('touchstart', startDrag, { passive: false });
-            document.addEventListener('mousemove', moveDrag); document.addEventListener('touchmove', moveDrag, { passive: false });
-            document.addEventListener('mouseup', endDrag); document.addEventListener('touchend', endDrag); track.addEventListener('touchcancel', endDrag);
+            track.addEventListener('mousedown', startDrag);
+            track.addEventListener('touchstart', startDrag, { passive: false });
+            document.addEventListener('mousemove', moveDrag);
+            document.addEventListener('touchmove', moveDrag, { passive: false });
+            document.addEventListener('mouseup', endDrag);
+            document.addEventListener('touchend', endDrag);
+            track.addEventListener('touchcancel', endDrag);
         }
 
         function launchBall(power) {
@@ -1630,61 +2090,110 @@
             if (pachinkoBallDropped) return;
             if (!pachinkoEngine || pachinkoBins.length === 0) { alert("彈珠台尚未準備好"); return; }
             const playerData = globalPlayedUsers[currentPlayerName]; const drawCount = playerData?.drawCount || 0;
-            const limit = getMaxDrawsForPlayer(currentPlayerName); if (!isAdminMode && drawCount >= limit) return;
+            const limit = getMaxDrawsForPlayer(currentPlayerName);
+            if (!isAdminMode && drawCount >= limit) return;
             if (!pachinkoBall) return;
             Matter.Body.setStatic(pachinkoBall, false);
-            const minSpeed = 6; const maxSpeed = 32; const speed = minSpeed + power * (maxSpeed - minSpeed);
+            const minSpeed = 6;
+            const maxSpeed = 32;
+            const speed = minSpeed + power * (maxSpeed - minSpeed);
             Matter.Body.setVelocity(pachinkoBall, { x: 0, y: -speed });
-            pachinkoBallDropped = true; playPachinkoSound();
-            const renderWidth = pachinkoRender ? pachinkoRender.options.width : pachinkoWidth; const renderHeight = pachinkoRender ? pachinkoRender.options.height : pachinkoHeight;
+            pachinkoBallDropped = true;
+            playPachinkoSound();
+            const renderWidth = pachinkoRender ? pachinkoRender.options.width : pachinkoWidth;
+            const renderHeight = pachinkoRender ? pachinkoRender.options.height : pachinkoHeight;
             const playedRef = ref(db, `playedUsers/${currentPlayerName}`);
             let checkCount = 0, enteredPlayArea = false, countDeducted = false;
             let stuckTime = 0, lastPosX = -1, lastPosY = -1, unstuckCount = 0;
-            let ballReturned = false; let everLeftRest = false;
+            let ballReturned = false;
+            let everLeftRest = false;
             if (pachinkoCheckIntervalId) clearInterval(pachinkoCheckIntervalId);
             pachinkoCheckIntervalId = setInterval(async () => {
                 if (!pachinkoBall) { clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null; return; }
                 checkCount++;
-                const pos = pachinkoBall.position; const vel = pachinkoBall.velocity; const speed = Math.hypot(vel.x, vel.y);
-                const railLeftX = pachinkoRailLeftX; const inRail = pos.x > railLeftX - 2; const nearBottom = pos.y > renderHeight - 130;
+                const pos = pachinkoBall.position;
+                const vel = pachinkoBall.velocity;
+                const speed = Math.hypot(vel.x, vel.y);
+                const railLeftX = pachinkoRailLeftX;
+                const inRail = pos.x > railLeftX - 2;
+                const nearBottom = pos.y > renderHeight - 130;
                 if (pos.y < pachinkoBallRestY - 3) everLeftRest = true;
                 if (everLeftRest && !ballReturned && inRail && nearBottom && speed < 5) {
-                    ballReturned = true; clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null;
+                    ballReturned = true;
+                    clearInterval(pachinkoCheckIntervalId);
+                    pachinkoCheckIntervalId = null;
                     if (countDeducted) {
                         try {
-                            await runTransaction(playedRef, (current) => { if (!current) return current; const c = Math.max(0, (current.drawCount || 0) - 1); return { ...current, drawCount: c }; });
-                            if (globalPlayedUsers[currentPlayerName]) { const cur = globalPlayedUsers[currentPlayerName].drawCount || 0; globalPlayedUsers[currentPlayerName] = { ...globalPlayedUsers[currentPlayerName], drawCount: Math.max(0, cur - 1) }; }
+                            await runTransaction(playedRef, (current) => {
+                                if (!current) return current;
+                                const c = Math.max(0, (current.drawCount || 0) - 1);
+                                return { ...current, drawCount: c };
+                            });
+                            if (globalPlayedUsers[currentPlayerName]) {
+                                const cur = globalPlayedUsers[currentPlayerName].drawCount || 0;
+                                globalPlayedUsers[currentPlayerName] = {
+                                    ...globalPlayedUsers[currentPlayerName],
+                                    drawCount: Math.max(0, cur - 1)
+                                };
+                            }
                             updateDrawCountDisplay();
                         } catch (e) { console.error("退次數失敗", e); }
                     }
-                    pachinkoBallDropped = false; enteredPlayArea = false; countDeducted = false;
-                    Matter.Body.setStatic(pachinkoBall, true); Matter.Body.setPosition(pachinkoBall, { x: pachinkoBallRestX, y: pachinkoBallRestY }); Matter.Body.setVelocity(pachinkoBall, { x: 0, y: 0 }); return;
+                    pachinkoBallDropped = false;
+                    enteredPlayArea = false;
+                    countDeducted = false;
+                    Matter.Body.setStatic(pachinkoBall, true);
+                    Matter.Body.setPosition(pachinkoBall, { x: pachinkoBallRestX, y: pachinkoBallRestY });
+                    Matter.Body.setVelocity(pachinkoBall, { x: 0, y: 0 });
+                    return;
                 }
                 if (enteredPlayArea && pos.y < renderHeight - 90) {
                     const moved = Math.hypot(pos.x - lastPosX, pos.y - lastPosY);
                     if (lastPosX >= 0 && moved < 2.5) stuckTime += 100; else stuckTime = 0;
                     if (stuckTime >= 250) {
-                        unstuckCount++; const angle = Math.random() * Math.PI * 2; let force = 5 + Math.random() * 3;
+                        unstuckCount++;
+                        const angle = Math.random() * Math.PI * 2;
+                        let force = 5 + Math.random() * 3;
                         if (unstuckCount >= 3) { force = 9 + Math.random() * 3; unstuckCount = 0; }
-                        Matter.Body.setVelocity(pachinkoBall, { x: Math.cos(angle) * force, y: Math.sin(angle) * force }); stuckTime = 0;
+                        Matter.Body.setVelocity(pachinkoBall, { x: Math.cos(angle) * force, y: Math.sin(angle) * force });
+                        stuckTime = 0;
                     }
                 }
                 lastPosX = pos.x; lastPosY = pos.y;
-                if (pos.x < -50 || pos.x > renderWidth + 50 || pos.y < -50 || pos.y > renderHeight + 50) { clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null; resetPachinkoAfterDraw(); return; }
+                if (pos.x < -50 || pos.x > renderWidth + 50 || pos.y < -50 || pos.y > renderHeight + 50) {
+                    clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null; resetPachinkoAfterDraw(); return;
+                }
                 if (pos.x < renderWidth - 90 && !inRail) enteredPlayArea = true;
                 if (enteredPlayArea && !countDeducted) {
                     countDeducted = true;
-                    runTransaction(playedRef, (current) => { if (current && current.drawCount >= limit) return; if (current === null) return { drawCount: 1, lastDrawTime: Date.now() }; return { ...current, drawCount: (current.drawCount || 0) + 1, lastDrawTime: Date.now() }; })
-                    .then((result) => { if (result.committed) { const newCount = (globalPlayedUsers[currentPlayerName]?.drawCount || 0) + 1; globalPlayedUsers[currentPlayerName] = { ...(globalPlayedUsers[currentPlayerName] || {}), drawCount: newCount, lastDrawTime: Date.now() }; updateDrawCountDisplay(); } })
-                    .catch((e) => console.error("扣次數失敗", e));
+                    runTransaction(playedRef, (current) => {
+                        if (current && current.drawCount >= limit) return;
+                        if (current === null) return { drawCount: 1, lastDrawTime: Date.now() };
+                        return { ...current, drawCount: (current.drawCount || 0) + 1, lastDrawTime: Date.now() };
+                    }).then((result) => {
+                        if (result.committed) {
+                            const newCount = (globalPlayedUsers[currentPlayerName]?.drawCount || 0) + 1;
+                            globalPlayedUsers[currentPlayerName] = { ...(globalPlayedUsers[currentPlayerName] || {}), drawCount: newCount, lastDrawTime: Date.now() };
+                            updateDrawCountDisplay();
+                        }
+                    }).catch((e) => console.error("扣次數失敗", e));
                 }
                 if (enteredPlayArea && pos.y > renderHeight - 65 && !inRail) {
                     clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null;
-                    let targetBin = null; for (const bin of pachinkoBins) { if (pos.x >= bin.x - bin.width / 2 && pos.x < bin.x + bin.width / 2) { targetBin = bin; break; } }
+                    let targetBin = null;
+                    for (const bin of pachinkoBins) { if (pos.x >= bin.x - bin.width / 2 && pos.x < bin.x + bin.width / 2) { targetBin = bin; break; } }
                     if (!targetBin) { let minDist = Infinity; for (const bin of pachinkoBins) { const d = Math.abs(bin.x - pos.x); if (d < minDist) { minDist = d; targetBin = bin; } } }
-                    if (targetBin) await settlePachinkoResult(targetBin); else resetPachinkoAfterDraw(); return;
+                    if (targetBin) await settlePachinkoResult(targetBin); else resetPachinkoAfterDraw();
+                    return;
                 }
-                if (checkCount > 600) { clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null; if (!enteredPlayArea) { resetPachinkoAfterDraw(); return; } let targetBin = null; for (const bin of pachinkoBins) { if (pos.x >= bin.x - bin.width / 2 && pos.x < bin.x + bin.width / 2) { targetBin = bin; break; } } if (targetBin) await settlePachinkoResult(targetBin); else resetPachinkoAfterDraw(); }
+                if (checkCount > 600) {
+                    clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null;
+                    if (!enteredPlayArea) { resetPachinkoAfterDraw(); return; }
+                    let targetBin = null;
+                    for (const bin of pachinkoBins) { if (pos.x >= bin.x - bin.width / 2 && pos.x < bin.x + bin.width / 2) { targetBin = bin; break; } }
+                    if (!targetBin) { let minDist = Infinity; for (const bin of pachinkoBins) { const d = Math.abs(bin.x - pos.x); if (d < minDist) { minDist = d; targetBin = bin; } } }
+                    if (targetBin) await settlePachinkoResult(targetBin); else resetPachinkoAfterDraw();
+                }
             }, 100);
         }
 
@@ -1694,17 +2203,32 @@
                 const qRef = ref(db, `prizes/${prizeId}/quantity`);
                 const tx = await runTransaction(qRef, cur => (cur === null || cur <= 0) ? undefined : cur - 1);
                 if (!tx.committed) { alert(`很抱歉，「${prizeData.name || prizeId}」已無庫存。`); resetPachinkoAfterDraw(); return; }
-                let code = ""; try { const cs = await get(ref(db, `prizeCodes/${prizeId}`)); if (cs.exists()) { const cObj = cs.val(); const used = new Set(Object.values(globalPlayedUsers).map(u => u && u.code).filter(c => c)); const av = Object.values(cObj).filter(c => c && !used.has(c)); if (av.length) code = av[0]; } } catch (e) {}
-                let awardedPoints = 0; const minP = Number(prizeData.minPoints); const maxP = Number(prizeData.maxPoints);
-                if (!code && !isNaN(minP) && !isNaN(maxP) && maxP >= minP && maxP > 0) { awardedPoints = Math.floor(Math.random() * (maxP - minP + 1)) + minP; try { await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (cur || 0) + awardedPoints); await push(ref(db, "pendingPoints"), { playerName: currentPlayerName, points: awardedPoints, prizeName: prizeData.name, timestamp: Date.now(), status: "approved", processedAt: Date.now() }); } catch (e) { console.error("點數發放失敗（不影響中獎）", e); } code = "點數已自動匯入你的錢包"; }
+                let code = "";
+                try { const cs = await get(ref(db, `prizeCodes/${prizeId}`)); if (cs.exists()) { const cObj = cs.val(); const used = new Set(Object.values(globalPlayedUsers).map(u => u && u.code).filter(c => c)); const av = Object.values(cObj).filter(c => c && !used.has(c)); if (av.length) code = av[0]; } } catch (e) {}
+                let awardedPoints = 0;
+                const minP = Number(prizeData.minPoints); const maxP = Number(prizeData.maxPoints);
+                if (!code && !isNaN(minP) && !isNaN(maxP) && maxP >= minP && maxP > 0) {
+                    awardedPoints = Math.floor(Math.random() * (maxP - minP + 1)) + minP;
+                    try {
+                        await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (cur || 0) + awardedPoints);
+                        await push(ref(db, "pendingPoints"), { playerName: currentPlayerName, points: awardedPoints, prizeName: prizeData.name, timestamp: Date.now(), status: "approved", processedAt: Date.now() });
+                    } catch (e) { console.error("點數發放失敗（不影響中獎）", e); }
+                    code = "點數已自動匯入你的錢包";
+                }
                 await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "pachinko", won: prizeData.name || prizeId, code: code, time: Date.now(), group: honorUnlockedGroup, showOnBoard: true });
                 showSlotWinModal(prizeData.name, code, awardedPoints);
-            } catch (e) { console.error(e); alert("中獎處理失敗，請聯繫管理員"); } finally { resetPachinkoAfterDraw(); }
+            } catch (e) { console.error(e); alert("中獎處理失敗，請聯繫管理員"); }
+            finally { resetPachinkoAfterDraw(); }
         }
 
         function resetPachinkoAfterDraw() {
             if (pachinkoBall) { Matter.Composite.remove(pachinkoEngine.world, pachinkoBall); pachinkoBall = null; }
-            if (pachinkoEngine && pachinkoRender) { pachinkoBall = Matter.Bodies.circle(pachinkoBallRestX, pachinkoBallRestY, pachinkoBallRadius, { isStatic: true, restitution: 0.4, friction: 0.001, frictionAir: 0.0018, density: 0.002, render: { visible: false } }); Matter.Composite.add(pachinkoEngine.world, pachinkoBall); }
+            if (pachinkoEngine && pachinkoRender) {
+                pachinkoBall = Matter.Bodies.circle(pachinkoBallRestX, pachinkoBallRestY, pachinkoBallRadius, {
+                    isStatic: true, restitution: 0.4, friction: 0.001, frictionAir: 0.0018, density: 0.002, render: { visible: false }
+                });
+                Matter.Composite.add(pachinkoEngine.world, pachinkoBall);
+            }
             pachinkoBallDropped = false;
         }
 
@@ -1713,7 +2237,7 @@
             if (bowlingLaneBottom === bowlingLaneTop) return 1;
             let t = (y - bowlingLaneTop) / (bowlingLaneBottom - bowlingLaneTop);
             t = Math.max(0, Math.min(1, t));
-            return 0.86 + t * 0.14;
+            return 0.62 + t * 0.38;
         }
 
         function getLaneEdgesAtY(y) {
@@ -1728,186 +2252,428 @@
             return { left: cx - halfW, right: cx + halfW, width: halfW * 2, cx: cx, scale: scale };
         }
 
-        function getPinLayout(count) {
-            const rows = [];
-            let remaining = count;
-            let rowSize = 1;
-            while (remaining > 0) {
-                const n = Math.min(rowSize, remaining);
-                rows.push(n);
-                remaining -= n;
-                rowSize++;
-            }
-            return rows;
-        }
-
-        function computePinLayoutParams(count, laneLeft, laneRight, laneTop, laneBottom, pitBottom, renderWidth) {
-            const rows = getPinLayout(count);
-            const numRows = rows.length;
-            const maxPins = Math.max(...rows);
-            const pinCenterX = (laneLeft + laneRight) / 2;
-
-            // 固定球瓶大小，並將間距加大，讓球更容易穿過
-            const pinRadius = renderWidth * 0.020; 
-            let pinSpacing = pinRadius * 3.5; 
-
-            const lanePhysW = (laneRight - laneLeft) * 0.82;
-            if ((maxPins - 1) * pinSpacing > lanePhysW) {
-                pinSpacing = lanePhysW / Math.max(1, (maxPins - 1));
-            }
-
-            const pinAreaTop = pitBottom + 15;
-            const baseRowSpacing = renderWidth * 0.085;
-            const pinAreaMaxHeight = (laneBottom - laneTop) * 0.45;
-            let rowSpacing = numRows > 1 ? pinAreaMaxHeight / (numRows - 1) : baseRowSpacing;
-            rowSpacing = Math.min(baseRowSpacing, rowSpacing);
-
-            return { rows, pinAreaTop, pinSpacing, rowSpacing, pinRadius, pinCenterX, numRows };
-        }
-
-        function placePins(params) {
-            const Bodies = Matter.Bodies, Composite = Matter.Composite;
-            const pins = [];
-            const { rows, pinAreaTop, rowSpacing, pinSpacing, pinRadius, pinCenterX } = params;
-            for (let row = 0; row < rows.length; row++) {
-                const rowCount = rows[row];
-                // 倒過來的排法：最前面(靠近玩家)是1瓶，最遠是最大排
-                const rowY = pinAreaTop + (rows.length - 1 - row) * rowSpacing;
-                const rowStartX = pinCenterX - (rowCount - 1) * pinSpacing / 2;
-                for (let i = 0; i < rowCount; i++) {
-                    const x = rowStartX + i * pinSpacing;
-                    const body = Bodies.circle(x, rowY, pinRadius * 0.7, {
-                        restitution: 0.18, friction: 0.05, frictionStatic: 0.1, frictionAir: 0.012,
-                        density: 0.0018, slop: 0.01, render: { visible: false }, label: 'bowlingPin'
-                    });
-                    Composite.add(bowlingEngine.world, body);
-                    pins.push({
-                        body, homeX: x, homeY: rowY, homeAngle: 0,
-                        radius: pinRadius, fallen: false, gone: false,
-                        tilt: 0, fallDir: 0, tilting: false
-                    });
-                }
-            }
-            return pins;
-        }
-
-        function updatePinsTilt() {
-            for (const p of bowlingPins) {
-                if (!p.body || p.gone) continue;
-                if (!p.tilting) {
-                    const dx = p.body.position.x - p.homeX;
-                    const dy = p.body.position.y - p.homeY;
-                    if (Math.hypot(dx, dy) > p.radius * 0.5) {
-                        p.tilting = true;
-                        p.fallDir = Math.atan2(dy, dx);
-                        p.tilt = 0;
-                        p.fallen = true;
-                    }
-                }
-                if (p.tilting && p.tilt < 1) p.tilt = Math.min(1, p.tilt + 0.08);
-            }
-        }
-
         function drawBowlingLane(ctx, w, h, l, r, t, b) {
-            ctx.fillStyle = '#06060c'; ctx.fillRect(0, 0, w, h);
-            const farScale = 0.62; const cx = (l + r) / 2; const lanePhysW = (r - l) * 0.82; const gutterRatio = 0.10;
-            const farLaneW = lanePhysW * farScale; const nearLaneW = lanePhysW;
-            const farGutter = farLaneW * gutterRatio; const nearGutter = nearLaneW * gutterRatio;
-            const farLaneL = cx - farLaneW / 2; const farLaneR = cx + farLaneW / 2; const nearLaneL = cx - nearLaneW / 2; const nearLaneR = cx + nearLaneW / 2;
-            const farGutL = farLaneL - farGutter; const farGutR = farLaneR + farGutter; const nearGutL = nearLaneL - nearGutter; const nearGutR = nearLaneR + nearGutter;
-            const pitH = (b - t) * 0.10; bowlingPitTop = t; bowlingPitBottom = t + pitH;
-            ctx.fillStyle = '#04040a'; ctx.fillRect(0, 0, w, t + pitH);
-            const pitGrad = ctx.createLinearGradient(0, t, 0, t + pitH); pitGrad.addColorStop(0, '#000000'); pitGrad.addColorStop(0.5, '#0a0a14'); pitGrad.addColorStop(1, '#15152a');
-            ctx.fillStyle = pitGrad; ctx.beginPath(); ctx.moveTo(farGutL, t); ctx.lineTo(farGutR, t); ctx.lineTo(farGutR + (nearGutR - farGutR) * 0.15, t + pitH); ctx.lineTo(farGutL + (nearGutL - farGutL) * 0.15, t + pitH); ctx.closePath(); ctx.fill();
-            const gutterGrad = ctx.createLinearGradient(0, t, 0, b); gutterGrad.addColorStop(0, '#0a0a14'); gutterGrad.addColorStop(0.5, '#151520'); gutterGrad.addColorStop(1, '#252538');
-            ctx.beginPath(); ctx.moveTo(farGutL, t + pitH); ctx.lineTo(farLaneL, t + pitH); ctx.lineTo(nearLaneL, b); ctx.lineTo(nearGutL, b); ctx.closePath(); ctx.fillStyle = gutterGrad; ctx.fill();
-            ctx.beginPath(); ctx.moveTo(farGutR, t + pitH); ctx.lineTo(farLaneR, t + pitH); ctx.lineTo(nearLaneR, b); ctx.lineTo(nearGutR, b); ctx.closePath(); ctx.fillStyle = gutterGrad; ctx.fill();
-            const laneGrad = ctx.createLinearGradient(0, t, 0, b); laneGrad.addColorStop(0, '#7a5030'); laneGrad.addColorStop(0.4, '#a87848'); laneGrad.addColorStop(0.75, '#d0a870'); laneGrad.addColorStop(1, '#e8c890');
-            ctx.beginPath(); ctx.moveTo(farLaneL, t + pitH); ctx.lineTo(farLaneR, t + pitH); ctx.lineTo(nearLaneR, b); ctx.lineTo(nearLaneL, b); ctx.closePath(); ctx.fillStyle = laneGrad; ctx.fill();
+            ctx.fillStyle = '#06060c';
+            ctx.fillRect(0, 0, w, h);
+
+            const farScale = 0.62;
+            const cx = (l + r) / 2;
+            const lanePhysW = (r - l) * 0.82;   // ★ 球道變窄
+            const gutterRatio = 0.10;
+
+            const farLaneW = lanePhysW * farScale;
+            const nearLaneW = lanePhysW;
+            const farGutter = farLaneW * gutterRatio;
+            const nearGutter = nearLaneW * gutterRatio;
+
+            const farLaneL = cx - farLaneW / 2;
+            const farLaneR = cx + farLaneW / 2;
+            const nearLaneL = cx - nearLaneW / 2;
+            const nearLaneR = cx + nearLaneW / 2;
+
+            const farGutL = farLaneL - farGutter;
+            const farGutR = farLaneR + farGutter;
+            const nearGutL = nearLaneL - nearGutter;
+            const nearGutR = nearLaneR + nearGutter;
+
+            // ★ 球瓶後方凹槽（pit）
+            const pitH = (b - t) * 0.10;
+            bowlingPitTop = t;
+            bowlingPitBottom = t + pitH;
+            bowlingGutterW = nearGutter;
+
+            // 最外圍黑底
+            ctx.fillStyle = '#04040a';
+            ctx.fillRect(0, 0, w, t + pitH);
+
+            // 後方凹槽（深黑，稍微反射）
+            const pitGrad = ctx.createLinearGradient(0, t, 0, t + pitH);
+            pitGrad.addColorStop(0, '#000000');
+            pitGrad.addColorStop(0.5, '#0a0a14');
+            pitGrad.addColorStop(1, '#15152a');
+            ctx.fillStyle = pitGrad;
+            ctx.beginPath();
+            ctx.moveTo(farGutL, t);
+            ctx.lineTo(farGutR, t);
+            ctx.lineTo(farGutR + (nearGutR - farGutR) * 0.15, t + pitH);
+            ctx.lineTo(farGutL + (nearGutL - farGutL) * 0.15, t + pitH);
+            ctx.closePath();
+            ctx.fill();
+
+            // 凹槽上方反射光
+            ctx.strokeStyle = 'rgba(180,180,220,0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(farGutL, t + pitH - 1);
+            ctx.lineTo(farGutR, t + pitH - 1);
+            ctx.stroke();
+
+            // 兩側溝槽
+            const gutterGrad = ctx.createLinearGradient(0, t, 0, b);
+            gutterGrad.addColorStop(0, '#0a0a14');
+            gutterGrad.addColorStop(0.5, '#151520');
+            gutterGrad.addColorStop(1, '#252538');
+
+            ctx.beginPath();
+            ctx.moveTo(farGutL, t + pitH);
+            ctx.lineTo(farLaneL, t + pitH);
+            ctx.lineTo(nearLaneL, b);
+            ctx.lineTo(nearGutL, b);
+            ctx.closePath();
+            ctx.fillStyle = gutterGrad;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(farGutR, t + pitH);
+            ctx.lineTo(farLaneR, t + pitH);
+            ctx.lineTo(nearLaneR, b);
+            ctx.lineTo(nearGutR, b);
+            ctx.closePath();
+            ctx.fillStyle = gutterGrad;
+            ctx.fill();
+
+            // 球道木紋梯形
+            const laneGrad = ctx.createLinearGradient(0, t, 0, b);
+            laneGrad.addColorStop(0, '#7a5030');
+            laneGrad.addColorStop(0.4, '#a87848');
+            laneGrad.addColorStop(0.75, '#d0a870');
+            laneGrad.addColorStop(1, '#e8c890');
+
+            ctx.beginPath();
+            ctx.moveTo(farLaneL, t + pitH);
+            ctx.lineTo(farLaneR, t + pitH);
+            ctx.lineTo(nearLaneR, b);
+            ctx.lineTo(nearLaneL, b);
+            ctx.closePath();
+            ctx.fillStyle = laneGrad;
+            ctx.fill();
+
+            // 木紋縱條
             const stripes = 12;
-            for (let i = 0; i < stripes; i += 2) {
-                const r1 = i / stripes; const r2 = (i + 1) / stripes;
-                ctx.beginPath(); ctx.moveTo(farLaneL + (farLaneR - farLaneL) * r1, t + pitH); ctx.lineTo(farLaneL + (farLaneR - farLaneL) * r2, t + pitH); ctx.lineTo(nearLaneL + (nearLaneR - nearLaneL) * r2, b); ctx.lineTo(nearLaneL + (nearLaneR - nearLaneL) * r1, b); ctx.closePath(); ctx.fillStyle = 'rgba(60,30,0,0.10)'; ctx.fill();
+            for (let i = 0; i < stripes; i++) {
+                if (i % 2 === 1) continue;
+                const r1 = i / stripes;
+                const r2 = (i + 1) / stripes;
+                const x1F = farLaneL + (farLaneR - farLaneL) * r1;
+                const x2F = farLaneL + (farLaneR - farLaneL) * r2;
+                const x1N = nearLaneL + (nearLaneR - nearLaneL) * r1;
+                const x2N = nearLaneL + (nearLaneR - nearLaneL) * r2;
+                ctx.beginPath();
+                ctx.moveTo(x1F, t + pitH);
+                ctx.lineTo(x2F, t + pitH);
+                ctx.lineTo(x2N, b);
+                ctx.lineTo(x1N, b);
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(60,30,0,0.10)';
+                ctx.fill();
             }
-            const farShade = ctx.createLinearGradient(0, t + pitH, 0, t + pitH + (b - t - pitH) * 0.35); farShade.addColorStop(0, 'rgba(0,0,0,0.5)'); farShade.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = farShade; ctx.beginPath(); ctx.moveTo(farLaneL, t + pitH); ctx.lineTo(farLaneR, t + pitH); ctx.lineTo(farLaneR + (nearLaneR - farLaneR) * 0.35, t + pitH + (b - t - pitH) * 0.35); ctx.lineTo(farLaneL + (nearLaneL - farLaneL) * 0.35, t + pitH + (b - t - pitH) * 0.35); ctx.closePath(); ctx.fill();
-            const arrowY = t + pitH + (b - t - pitH) * 0.55; const edges = getLaneEdgesAtY(arrowY);
-            for (let i = -2; i <= 2; i++) { const ax = edges.cx + i * (edges.width * 0.085); const ay = arrowY + Math.abs(i) * 9; ctx.beginPath(); ctx.moveTo(ax, ay - 6); ctx.lineTo(ax + 4.5, ay + 5); ctx.lineTo(ax - 4.5, ay + 5); ctx.closePath(); ctx.fillStyle = 'rgba(50,25,0,0.55)'; ctx.fill(); }
-            const foulY = t + pitH + (b - t - pitH) * 0.93; const foulEdges = getLaneEdgesAtY(foulY);
-            ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(foulEdges.left, foulY); ctx.lineTo(foulEdges.right, foulY); ctx.stroke();
-            ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.moveTo(farLaneL, t + pitH); ctx.lineTo(nearLaneL, b); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(farLaneR, t + pitH); ctx.lineTo(nearLaneR, b); ctx.stroke();
+
+            // 遠端暗色漸層
+            const farShade = ctx.createLinearGradient(0, t + pitH, 0, t + pitH + (b - t - pitH) * 0.35);
+            farShade.addColorStop(0, 'rgba(0,0,0,0.5)');
+            farShade.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = farShade;
+            ctx.beginPath();
+            ctx.moveTo(farLaneL, t + pitH);
+            ctx.lineTo(farLaneR, t + pitH);
+            ctx.lineTo(farLaneR + (nearLaneR - farLaneR) * 0.35, t + pitH + (b - t - pitH) * 0.35);
+            ctx.lineTo(farLaneL + (nearLaneL - farLaneL) * 0.35, t + pitH + (b - t - pitH) * 0.35);
+            ctx.closePath();
+            ctx.fill();
+
+            // 箭頭記號
+            const arrowT = 0.55;
+            const arrowY = t + pitH + (b - t - pitH) * arrowT;
+            const edges = getLaneEdgesAtY(arrowY);
+            const arrowSpacing = edges.width * 0.085;
+            for (let i = -2; i <= 2; i++) {
+                const ax = edges.cx + i * arrowSpacing;
+                const ay = arrowY + Math.abs(i) * 9;
+                ctx.beginPath();
+                ctx.moveTo(ax, ay - 6);
+                ctx.lineTo(ax + 4.5, ay + 5);
+                ctx.lineTo(ax - 4.5, ay + 5);
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(50,25,0,0.55)';
+                ctx.fill();
+            }
+
+            // 犯規線
+            const foulY = t + pitH + (b - t - pitH) * 0.93;
+            const foulEdges = getLaneEdgesAtY(foulY);
+            ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(foulEdges.left, foulY);
+            ctx.lineTo(foulEdges.right, foulY);
+            ctx.stroke();
+
+            // 球道邊框
+            ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(farLaneL, t + pitH);
+            ctx.lineTo(nearLaneL, b);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(farLaneR, t + pitH);
+            ctx.lineTo(nearLaneR, b);
+            ctx.stroke();
         }
 
         function draw3DPin(ctx, r, h) {
-            const bottomY = h * 0.5; const topY = -h * 0.5;
-            ctx.beginPath(); ctx.ellipse(2, bottomY * 0.95 + r * 0.15, r * 1.15, r * 0.32, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fill();
+            const bottomY = h * 0.5;
+            const topY = -h * 0.5;
+
+            // 底部橢圓陰影
+            ctx.beginPath();
+            ctx.ellipse(2, bottomY * 0.95 + r * 0.15, r * 1.15, r * 0.32, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fill();
+
+            // 球瓶主體漸層
             const grad = ctx.createLinearGradient(-r, 0, r, 0);
-            grad.addColorStop(0.00, '#6a6a6a'); grad.addColorStop(0.15, '#c8c8c8'); grad.addColorStop(0.35, '#ffffff'); grad.addColorStop(0.55, '#f8f8f8'); grad.addColorStop(0.75, '#dcdcdc'); grad.addColorStop(0.90, '#a8a8a8'); grad.addColorStop(1.00, '#5a5a5a');
-            ctx.beginPath(); ctx.moveTo(-r * 1.05, bottomY - r * 0.15);
+            grad.addColorStop(0.00, '#6a6a6a');
+            grad.addColorStop(0.15, '#c8c8c8');
+            grad.addColorStop(0.35, '#ffffff');
+            grad.addColorStop(0.55, '#f8f8f8');
+            grad.addColorStop(0.75, '#dcdcdc');
+            grad.addColorStop(0.90, '#a8a8a8');
+            grad.addColorStop(1.00, '#5a5a5a');
+
+            // 瓶身輪廓：底部寬 → 頸部細 → 頭部圓
+            ctx.beginPath();
+            // 從左下角底座開始
+            ctx.moveTo(-r * 1.05, bottomY - r * 0.15);
+            // 底部曲線（很寬、很圓）
             ctx.bezierCurveTo(-r * 1.15, bottomY + r * 0.05, -r * 0.9, bottomY + r * 0.3, -r * 0.5, bottomY + r * 0.32);
             ctx.bezierCurveTo(-r * 0.1, bottomY + r * 0.35, r * 0.1, bottomY + r * 0.35, r * 0.5, bottomY + r * 0.32);
             ctx.bezierCurveTo(r * 0.9, bottomY + r * 0.3, r * 1.15, bottomY + r * 0.05, r * 1.05, bottomY - r * 0.15);
+            // 右側向上收窄
             ctx.bezierCurveTo(r * 1.05, bottomY - h * 0.15, r * 0.75, bottomY - h * 0.28, r * 0.5, bottomY - h * 0.42);
+            // 頸部（最細處）
             ctx.bezierCurveTo(r * 0.32, bottomY - h * 0.55, r * 0.30, bottomY - h * 0.65, r * 0.40, bottomY - h * 0.72);
+            // 頭部凸起（圓弧）
             ctx.bezierCurveTo(r * 0.60, bottomY - h * 0.82, r * 0.55, topY + h * 0.05, r * 0.25, topY);
             ctx.bezierCurveTo(r * 0.10, topY - h * 0.03, -r * 0.10, topY - h * 0.03, -r * 0.25, topY);
+            // 左側頭部
             ctx.bezierCurveTo(-r * 0.55, topY + h * 0.05, -r * 0.60, bottomY - h * 0.82, -r * 0.40, bottomY - h * 0.72);
+            // 左側頸部
             ctx.bezierCurveTo(-r * 0.30, bottomY - h * 0.65, -r * 0.32, bottomY - h * 0.55, -r * 0.5, bottomY - h * 0.42);
+            // 左側向下
             ctx.bezierCurveTo(-r * 0.75, bottomY - h * 0.28, -r * 1.05, bottomY - h * 0.15, -r * 1.05, bottomY - r * 0.15);
-            ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
-            ctx.strokeStyle = 'rgba(50,50,50,0.6)'; ctx.lineWidth = 1; ctx.stroke();
-            ctx.strokeStyle = '#c8102e'; ctx.lineCap = 'round'; ctx.lineWidth = r * 0.32;
-            ctx.beginPath(); ctx.moveTo(-r * 0.38, bottomY - h * 0.72); ctx.lineTo(r * 0.38, bottomY - h * 0.72); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(-r * 0.40, bottomY - h * 0.78); ctx.lineTo(r * 0.40, bottomY - h * 0.78); ctx.stroke();
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(50,50,50,0.6)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // 紅色雙環（位置在頸部略上方）
+            const ring1Y = bottomY - h * 0.72;
+            const ring2Y = bottomY - h * 0.78;
+            ctx.strokeStyle = '#c8102e';
+            ctx.lineCap = 'round';
+            ctx.lineWidth = r * 0.32;
+            ctx.beginPath();
+            ctx.moveTo(-r * 0.38, ring1Y);
+            ctx.lineTo(r * 0.38, ring1Y);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(-r * 0.40, ring2Y);
+            ctx.lineTo(r * 0.40, ring2Y);
+            ctx.stroke();
+
+            // 高光
             const hl = ctx.createRadialGradient(-r * 0.4, bottomY - h * 0.35, 0, -r * 0.4, bottomY - h * 0.35, r * 2.0);
-            hl.addColorStop(0, 'rgba(255,255,255,0.95)'); hl.addColorStop(0.35, 'rgba(255,255,255,0.4)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.beginPath(); ctx.ellipse(-r * 0.42, bottomY - h * 0.35, r * 0.4, h * 0.25, 0, 0, Math.PI * 2); ctx.fillStyle = hl; ctx.fill();
+            hl.addColorStop(0, 'rgba(255,255,255,0.95)');
+            hl.addColorStop(0.35, 'rgba(255,255,255,0.4)');
+            hl.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.beginPath();
+            ctx.ellipse(-r * 0.42, bottomY - h * 0.35, r * 0.4, h * 0.25, 0, 0, Math.PI * 2);
+            ctx.fillStyle = hl;
+            ctx.fill();
+
+            // 底部反光
+            const bl = ctx.createRadialGradient(0, bottomY + r * 0.1, 0, 0, bottomY + r * 0.1, r * 0.8);
+            bl.addColorStop(0, 'rgba(255,255,255,0.35)');
+            bl.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.beginPath();
+            ctx.ellipse(0, bottomY + r * 0.1, r * 0.7, r * 0.2, 0, 0, Math.PI * 2);
+            ctx.fillStyle = bl;
+            ctx.fill();
+        }
+
+        function drawFallenPin(ctx, r, h) {
+            // 倒下的球瓶：橫躺，用相同的瓶身但旋轉 90 度繪製
+            ctx.save();
+            ctx.rotate(Math.PI / 2);
+            ctx.scale(0.9, 0.9);
+            draw3DPin(ctx, r, h);
+            ctx.restore();
         }
 
         function draw3DBall(ctx, r) {
-            ctx.beginPath(); ctx.ellipse(2, r * 0.9, r * 1.05, r * 0.28, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fill();
+            // 底部陰影
+            ctx.beginPath();
+            ctx.ellipse(2, r * 0.9, r * 1.05, r * 0.28, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fill();
+
+            // 球體
             const grad = ctx.createRadialGradient(-r * 0.38, -r * 0.42, r * 0.05, 0, 0, r);
-            grad.addColorStop(0, '#ffe0ff'); grad.addColorStop(0.15, '#f0a0f0'); grad.addColorStop(0.4, '#c050d0'); grad.addColorStop(0.7, '#8020a0'); grad.addColorStop(0.92, '#401050'); grad.addColorStop(1, '#200830');
-            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+            grad.addColorStop(0, '#ffe0ff');
+            grad.addColorStop(0.15, '#f0a0f0');
+            grad.addColorStop(0.4, '#c050d0');
+            grad.addColorStop(0.7, '#8020a0');
+            grad.addColorStop(0.92, '#401050');
+            grad.addColorStop(1, '#200830');
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // 邊框
+            ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // 高光（橢圓形白色亮點）
             const hl = ctx.createRadialGradient(-r * 0.4, -r * 0.45, 0, -r * 0.4, -r * 0.45, r * 0.55);
-            hl.addColorStop(0, 'rgba(255,255,255,1)'); hl.addColorStop(0.4, 'rgba(255,255,255,0.6)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.beginPath(); ctx.ellipse(-r * 0.4, -r * 0.45, r * 0.5, r * 0.32, -0.6, 0, Math.PI * 2); ctx.fillStyle = hl; ctx.fill();
-            const bl = ctx.createRadialGradient(r * 0.3, r * 0.5, 0, r * 0.3, r * 0.5, r * 0.4); bl.addColorStop(0, 'rgba(255,200,255,0.35)'); bl.addColorStop(1, 'rgba(255,200,255,0)');
-            ctx.beginPath(); ctx.arc(r * 0.3, r * 0.5, r * 0.4, 0, Math.PI * 2); ctx.fillStyle = bl; ctx.fill();
+            hl.addColorStop(0, 'rgba(255,255,255,1)');
+            hl.addColorStop(0.4, 'rgba(255,255,255,0.6)');
+            hl.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.beginPath();
+            ctx.ellipse(-r * 0.4, -r * 0.45, r * 0.5, r * 0.32, -0.6, 0, Math.PI * 2);
+            ctx.fillStyle = hl;
+            ctx.fill();
+
+            // 底部反光
+            const bl = ctx.createRadialGradient(r * 0.3, r * 0.5, 0, r * 0.3, r * 0.5, r * 0.4);
+            bl.addColorStop(0, 'rgba(255,200,255,0.35)');
+            bl.addColorStop(1, 'rgba(255,200,255,0)');
+            ctx.beginPath();
+            ctx.arc(r * 0.3, r * 0.5, r * 0.4, 0, Math.PI * 2);
+            ctx.fillStyle = bl;
+            ctx.fill();
+        }
+
+        function drawDefaultBowlingPin(ctx, r) {
+            ctx.beginPath();
+            ctx.arc(2, 3, r * 1.05, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.fill();
+            const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+            grad.addColorStop(0, '#ffffff');
+            grad.addColorStop(0.5, '#f0f0f0');
+            grad.addColorStop(1, '#a0a0a0');
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(80,80,80,0.6)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+            ctx.strokeStyle = '#dc2626';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-r * 0.3, -r * 0.35, r * 0.22, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.9)';
+            ctx.fill();
         }
 
         function drawDefaultBowlingMouse(ctx, r) {
-            ctx.beginPath(); ctx.ellipse(0, r * 0.75, r * 0.9, r * 0.25, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(0, r * 0.75, r * 0.9, r * 0.25, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.fill();
             const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
-            grad.addColorStop(0, '#fff5e0'); grad.addColorStop(0.55, '#f5c97a'); grad.addColorStop(1, '#a06820');
-            ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            ctx.strokeStyle = 'rgba(80,40,0,0.55)'; ctx.lineWidth = 1; ctx.stroke();
-            ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill(); ctx.strokeStyle = 'rgba(80,40,0,0.5)'; ctx.stroke();
-            ctx.beginPath(); ctx.arc(r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill(); ctx.stroke();
-            ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(-r * 0.27, -r * 0.14, r * 0.045, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.33, -r * 0.14, r * 0.045, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-            ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.09, 0, Math.PI * 2); ctx.fillStyle = '#7a3020'; ctx.fill();
-            ctx.beginPath(); ctx.arc(-r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
+            grad.addColorStop(0, '#fff5e0');
+            grad.addColorStop(0.55, '#f5c97a');
+            grad.addColorStop(1, '#a06820');
+            ctx.beginPath();
+            ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(80,40,0,0.55)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2);
+            ctx.fillStyle = '#f5c97a'; ctx.fill();
+            ctx.strokeStyle = 'rgba(80,40,0,0.5)'; ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2);
+            ctx.fillStyle = '#f5c97a'; ctx.fill();
+            ctx.stroke();
+            ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = '#000'; ctx.fill();
+            ctx.beginPath(); ctx.arc(r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = '#000'; ctx.fill();
+            ctx.beginPath(); ctx.arc(-r * 0.27, -r * 0.14, r * 0.045, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff'; ctx.fill();
+            ctx.beginPath(); ctx.arc(r * 0.33, -r * 0.14, r * 0.045, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff'; ctx.fill();
+            ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.09, 0, Math.PI * 2);
+            ctx.fillStyle = '#7a3020'; ctx.fill();
+            ctx.beginPath(); ctx.arc(-r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
+            ctx.beginPath(); ctx.arc(r * 0.55, r * 0.18, r * 0.15, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,150,150,0.7)'; ctx.fill();
+        }
+
+        function drawDefaultBowlingBall(ctx, r) {
+            ctx.beginPath();
+            ctx.arc(2, 3, r * 1.05, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.fill();
+            const grad = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.1, 0, 0, r);
+            grad.addColorStop(0, '#5a8cff');
+            grad.addColorStop(0.5, '#2a5cd4');
+            grad.addColorStop(1, '#0a1f66');
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-r * 0.25, -r * 0.3, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.65)';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(r * 0.25, -r * 0.3, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.65)';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(0, -r * 0.05, r * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.65)';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(-r * 0.35, -r * 0.4, r * 0.28, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.55)';
+            ctx.fill();
         }
 
         function updateBowlingUI() {
-            const frameEl = document.getElementById("bowlingFrameDisplay"); const ballEl = document.getElementById("bowlingBallDisplay");
-            const pinsEl = document.getElementById("bowlingFramePinsDisplay"); const scoreEl = document.getElementById("bowlingScoreDisplay");
-            const maxFrameEl = document.getElementById("bowlingMaxFramesDisplay");
-            if (frameEl) frameEl.textContent = bowlingFrame; if (ballEl) ballEl.textContent = bowlingBallInFrame;
-            if (pinsEl) pinsEl.textContent = bowlingFramePins; if (scoreEl) scoreEl.textContent = bowlingScore;
-            if (maxFrameEl) maxFrameEl.textContent = bowlingMaxFrames;
+            const frameEl = document.getElementById("bowlingFrameDisplay");
+            const ballEl = document.getElementById("bowlingBallDisplay");
+            const pinsEl = document.getElementById("bowlingFramePinsDisplay");
+            const scoreEl = document.getElementById("bowlingScoreDisplay");
+            if (frameEl) frameEl.textContent = bowlingFrame;
+            if (ballEl) ballEl.textContent = bowlingBallInFrame;
+            if (pinsEl) pinsEl.textContent = bowlingFramePins;
+            if (scoreEl) scoreEl.textContent = bowlingScore;
         }
 
         function buildBowlingBoard() {
             if (typeof Matter === 'undefined') { console.error("Matter.js 尚未載入"); return; }
-            const container = document.getElementById("bowlingContainer"); if (!container) return;
+            const container = document.getElementById("bowlingContainer");
+            if (!container) return;
             container.innerHTML = "";
 
             if (bowlingRenderLoopId) { cancelAnimationFrame(bowlingRenderLoopId); bowlingRenderLoopId = null; }
@@ -1915,32 +2681,63 @@
             if (bowlingCheckIntervalId) { clearInterval(bowlingCheckIntervalId); bowlingCheckIntervalId = null; }
             if (bowlingEngine) { Matter.Engine.clear(bowlingEngine); bowlingEngine = null; }
 
-            bowlingBall = null; bowlingPins = []; bowlingMice = []; bowlingState = "idle";
-            bowlingFrame = 1; bowlingBallInFrame = 1; bowlingScore = 0; bowlingFramePins = 0; bowlingPinsKnockedThisFrame = 0; bowlingAwardedBonus = false;
+            bowlingBall = null;
+            bowlingPins = [];
+            bowlingMice = [];
+            bowlingMouseBodies = [];
+
+            bowlingState = "idle";
+            bowlingFrame = 1;
+            bowlingBallInFrame = 1;
+            bowlingScore = 0;
+            bowlingFramePins = 0;
+            bowlingPinsKnockedThisFrame = 0;
+            bowlingPendingBonus = 0;
+            bowlingAwardedBonus = false;
+
             updateBowlingUI();
 
             const Engine = Matter.Engine, Bodies = Matter.Bodies, Composite = Matter.Composite, Events = Matter.Events, Body = Matter.Body;
-            bowlingEngine = Engine.create(); bowlingEngine.gravity.y = 0; bowlingEngine.gravity.x = 0;
-            bowlingEngine.positionIterations = 20; bowlingEngine.velocityIterations = 20;
+
+            bowlingEngine = Engine.create();
+            bowlingEngine.gravity.y = 0;
+            bowlingEngine.gravity.x = 0;
+            bowlingEngine.positionIterations = 20;
+            bowlingEngine.velocityIterations = 20;
 
             let renderWidth = container.clientWidth || 328;
             if (renderWidth < 260) renderWidth = 260;
             if (renderWidth > 420) renderWidth = 420;
-            const renderHeight = Math.round(renderWidth * 1.5); const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const renderHeight = Math.round(renderWidth * 1.5);
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
             const canvas = document.createElement("canvas");
-            canvas.width = Math.round(renderWidth * dpr); canvas.height = Math.round(renderHeight * dpr);
-            canvas.style.display = "block"; canvas.style.maxWidth = "100%"; canvas.style.height = "auto";
-            canvas.style.background = "#0a0a14"; canvas.style.touchAction = "none";
+            canvas.width = Math.round(renderWidth * dpr);
+            canvas.height = Math.round(renderHeight * dpr);
+            canvas.style.display = "block";
+            canvas.style.maxWidth = "100%";
+            canvas.style.height = "auto";
+            canvas.style.background = "#0a0a14";
+            canvas.style.touchAction = "none";
             container.appendChild(canvas);
-            const ctx2d = canvas.getContext("2d"); ctx2d.scale(dpr, dpr);
+            const ctx2d = canvas.getContext("2d");
+            ctx2d.scale(dpr, dpr);
             bowlingRender = { options: { width: renderWidth, height: renderHeight }, canvas: canvas };
             bowlingRenderHeight = renderHeight;
 
-            const inv = { visible: false }; const FRAME = 20;
-            const laneLeft = FRAME; const laneRight = renderWidth - FRAME;
-            const laneTop = FRAME; const laneBottom = renderHeight - FRAME;
-            bowlingLaneLeft = laneLeft; bowlingLaneRight = laneRight; bowlingLaneTop = laneTop; bowlingLaneBottom = laneBottom;
+            const inv = { visible: false };
+            const FRAME = 20;
+
+            const laneLeft = FRAME;
+            const laneRight = renderWidth - FRAME;
+            const laneTop = FRAME;
+            const laneBottom = renderHeight - FRAME;
+
+            bowlingLaneLeft = laneLeft;
+            bowlingLaneRight = laneRight;
+            bowlingLaneTop = laneTop;
+            bowlingLaneBottom = laneBottom;
 
             Composite.add(bowlingEngine.world, [
                 Bodies.rectangle(laneLeft - 40, renderHeight / 2, 80, renderHeight * 3, { isStatic: true, render: inv, restitution: 0.15, friction: 0.1 }),
@@ -1949,38 +2746,120 @@
                 Bodies.rectangle(renderWidth / 2, laneBottom + 40, renderWidth * 3, 80, { isStatic: true, render: inv, restitution: 0.15, friction: 0.1 })
             ]);
 
-            const BALL_RADIUS = renderWidth * 0.036; bowlingBallRadius = BALL_RADIUS; bowlingBallRestX = renderWidth / 2; bowlingBallRestY = laneBottom - renderHeight * 0.07;
-            const pitH = (laneBottom - laneTop) * 0.10; const pitBottom = laneTop + pitH;
+            const pinSpacing = renderWidth * 0.080;
+            const rowSpacing = renderWidth * 0.085;
+            const pinRadius = pinSpacing * 0.42;
+            const pinAreaTop = laneTop + renderHeight * 0.10;
+            const pinCenterX = renderWidth / 2;
+            bowlingPinParams = {
+                pinAreaTop: pinAreaTop,
+                pinSpacing: pinSpacing,
+                rowSpacing: rowSpacing,
+                pinRadius: pinRadius,
+                pinCenterX: pinCenterX
+            };
 
-            const pinParams = computePinLayoutParams(bowlingPinCount, laneLeft, laneRight, laneTop, laneBottom, pitBottom, renderWidth);
-            bowlingPinParams = pinParams; bowlingPinRadius = pinParams.pinRadius; bowlingPins = placePins(bowlingPinParams);
+            bowlingPinRadius = pinRadius;
+
+            bowlingBallRestX = renderWidth / 2;
+            bowlingBallRestY = laneBottom - renderHeight * 0.07;
+
+            const BALL_RADIUS = renderWidth * 0.036;
+            bowlingBallRadius = BALL_RADIUS;
+
+            function buildPins() {
+                for (const p of bowlingPins) {
+                    if (p.body) Matter.Composite.remove(bowlingEngine.world, p.body);
+                }
+                bowlingPins = [];
+                let count = 0;
+                const totalToBuild = Math.min(bowlingPinCount, 10);
+                const maxRows = 4;
+                const rowCounts = [1, 2, 3, 4];
+                for (let row = 0; row < maxRows && count < totalToBuild; row++) {
+                    const rowCount = rowCounts[row];
+                    const rowY = pinAreaTop + (maxRows - 1 - row) * rowSpacing;
+                    const rowStartX = pinCenterX - (rowCount - 1) * pinSpacing / 2;
+                    for (let i = 0; i < rowCount && count < totalToBuild; i++) {
+                        const x = rowStartX + i * pinSpacing;
+                        // ★ 用長方體：寬 = pinRadius * 1.6，高 = pinRadius * 5（俯視看是細長）
+                        const body = Matter.Bodies.rectangle(x, rowY, pinRadius * 1.6, pinRadius * 5, {
+                            restitution: 0.18,
+                            friction: 0.05,
+                            frictionStatic: 0.1,
+                            frictionAir: 0.012,
+                            density: 0.0018,
+                            slop: 0.01,
+                            angle: 0,
+                            render: inv,
+                            label: 'bowlingPin',
+                            chamfer: { radius: pinRadius * 0.4 }
+                        });
+                        Matter.Composite.add(bowlingEngine.world, body);
+                        bowlingPins.push({
+                            body: body,
+                            homeX: x,
+                            homeY: rowY,
+                            homeAngle: 0,
+                            radius: pinRadius,
+                            fallen: false,
+                            gone: false
+                        });
+                        count++;
+                    }
+                }
+            }
 
             function buildMice() {
                 bowlingMice = [];
-                const config = bowlingMouseConfig.length > 0 ? bowlingMouseConfig : [{ y: 0.62, speed: 1.0, direction: 1 }, { y: 0.45, speed: 1.2, direction: -1 }];
+                const config = bowlingMouseConfig.length > 0 ? bowlingMouseConfig : [
+                    { y: 0.62, speed: 1.0, direction: 1 },
+                    { y: 0.45, speed: 1.2, direction: -1 }
+                ];
                 for (let i = 0; i < config.length; i++) {
                     const cfg = config[i];
+                    const my = laneTop + (laneBottom - laneTop) * (cfg.y || 0.5);
+                    const speed = (cfg.speed || 1.0) * renderWidth * 0.0035;
                     bowlingMice.push({
                         x: renderWidth * (0.3 + Math.random() * 0.4),
-                        y: laneTop + (laneBottom - laneTop) * (cfg.y || 0.5),
+                        y: my,
                         direction: cfg.direction || (Math.random() < 0.5 ? 1 : -1),
-                        speed: (cfg.speed || 1.0) * renderWidth * 0.0035,
-                        radius: renderWidth * 0.038, bobPhase: Math.random() * Math.PI * 2
+                        speed: speed,
+                        radius: renderWidth * 0.038,
+                        bobPhase: Math.random() * Math.PI * 2
                     });
                 }
             }
+
+            buildPins();
             buildMice();
 
             function createBall() {
-                if (bowlingBall) Matter.Composite.remove(bowlingEngine.world, bowlingBall);
-                bowlingBall = Bodies.circle(bowlingBallRestX, bowlingBallRestY, BALL_RADIUS, { isStatic: true, restitution: 0.25, friction: 0.02, frictionAir: 0.004, density: 0.0035, slop: 0.01, render: inv, label: 'bowlingBall' });
+                if (bowlingBall) {
+                    Matter.Composite.remove(bowlingEngine.world, bowlingBall);
+                    bowlingBall = null;
+                }
+                bowlingBall = Bodies.circle(bowlingBallRestX, bowlingBallRestY, BALL_RADIUS, {
+                    isStatic: true,
+                    restitution: 0.25,
+                    friction: 0.02,
+                    frictionAir: 0.004,
+                    density: 0.0035,
+                    slop: 0.01,
+                    render: inv,
+                    label: 'bowlingBall'
+                });
                 Matter.Composite.add(bowlingEngine.world, bowlingBall);
             }
             createBall();
 
             function loadImage(url, setter) {
                 if (!url) { setter(null); return; }
-                const img = new Image(); img.crossOrigin = "anonymous"; img.onload = () => setter(img); img.onerror = () => { console.warn("圖片載入失敗:", url); setter(null); }; img.src = url;
+                const img = new Image();
+                img.crossOrigin = "anonymous";
+                img.onload = () => { setter(img); };
+                img.onerror = () => { console.warn("圖片載入失敗:", url); setter(null); };
+                img.src = url;
             }
             loadImage(bowlingBallImageUrl, (img) => { bowlingBallImage = img; });
             loadImage(bowlingPinImageUrl, (img) => { bowlingPinImage = img; });
@@ -1988,111 +2867,233 @@
 
             function getCanvasPoint(e) {
                 const rect = canvas.getBoundingClientRect();
-                let cx, cy; if (e.touches && e.touches.length) { cx = e.touches[0].clientX; cy = e.touches[0].clientY; } else if (e.changedTouches && e.changedTouches.length) { cx = e.changedTouches[0].clientX; cy = e.changedTouches[0].clientY; } else { cx = e.clientX; cy = e.clientY; }
-                return { x: (cx - rect.left) * (renderWidth / rect.width), y: (cy - rect.top) * (renderHeight / rect.height) };
+                let cx, cy;
+                if (e.touches && e.touches.length) { cx = e.touches[0].clientX; cy = e.touches[0].clientY; }
+                else if (e.changedTouches && e.changedTouches.length) { cx = e.changedTouches[0].clientX; cy = e.changedTouches[0].clientY; }
+                else { cx = e.clientX; cy = e.clientY; }
+                const scaleX = renderWidth / rect.width;
+                const scaleY = renderHeight / rect.height;
+                return { x: (cx - rect.left) * scaleX, y: (cy - rect.top) * scaleY };
             }
 
             function startDrag(e) {
-                if (bowlingState !== "idle" || !currentPlayerName) return;
+                if (bowlingState !== "idle") return;
+                if (!currentPlayerName) return;
                 const p = getCanvasPoint(e);
-                if (Math.hypot(p.x - bowlingBallRestX, p.y - bowlingBallRestY) > BALL_RADIUS * 8) return;
-                bowlingDragging = true; bowlingDragPower = 0;
+                const dist = Math.hypot(p.x - bowlingBallRestX, p.y - bowlingBallRestY);
+                if (dist > BALL_RADIUS * 4.5) return;
+                bowlingDragging = true;
+                bowlingDragStartX = bowlingBallRestX;
+                bowlingDragStartY = bowlingBallRestY;
+                bowlingDragCurrentX = p.x;
+                bowlingDragCurrentY = p.y;
                 if (e.cancelable) e.preventDefault();
             }
 
             function moveDrag(e) {
                 if (!bowlingDragging) return;
                 const p = getCanvasPoint(e);
-                const laneEdges = getLaneEdgesAtY(bowlingBallRestY);
-                let newX = p.x; newX = Math.max(laneEdges.left + BALL_RADIUS, Math.min(laneEdges.right - BALL_RADIUS, newX));
-                bowlingBallRestX = newX; if (bowlingBall) Matter.Body.setPosition(bowlingBall, { x: newX, y: bowlingBallRestY });
-                const dy = p.y - bowlingBallRestY; const maxDist = renderHeight * 0.4;
-                bowlingDragPower = dy > 0 ? Math.min(1, dy / maxDist) : 0;
+                bowlingDragCurrentX = p.x;
+                bowlingDragCurrentY = p.y;
                 if (e.cancelable) e.preventDefault();
             }
 
             function endDrag(e) {
                 if (!bowlingDragging) return;
                 bowlingDragging = false;
-                if (bowlingDragPower > 0.05) { const minSpeed = 6; const maxSpeed = 18; launchBowlingBall(0, -(minSpeed + bowlingDragPower * (maxSpeed - minSpeed))); }
-                bowlingDragPower = 0;
+                const dx = bowlingDragCurrentX - bowlingDragStartX;
+                const dy = bowlingDragCurrentY - bowlingDragStartY;
+                const dist = Math.hypot(dx, dy);
+                if (dist < 10) return;
+                const nx = dx / dist;
+                const ny = dy / dist;
+                if (ny > -0.2) return;
+                const maxDist = renderHeight * 0.65;
+                const power = Math.min(1, dist / maxDist);
+                const minSpeed = 6;
+                const maxSpeed = 18;
+                const speed = minSpeed + power * (maxSpeed - minSpeed);
+                launchBowlingBall(nx * speed, ny * speed);
             }
 
-            canvas.addEventListener('mousedown', startDrag); canvas.addEventListener('touchstart', startDrag, { passive: false });
-            document.addEventListener('mousemove', moveDrag); document.addEventListener('touchmove', moveDrag, { passive: false });
-            document.addEventListener('mouseup', endDrag); document.addEventListener('touchend', endDrag);
+            canvas.addEventListener('mousedown', startDrag);
+            canvas.addEventListener('touchstart', startDrag, { passive: false });
+            document.addEventListener('mousemove', moveDrag);
+            document.addEventListener('touchmove', moveDrag, { passive: false });
+            document.addEventListener('mouseup', endDrag);
+            document.addEventListener('touchend', endDrag);
 
+
+            function getBowlingScale(y) {
+                if (bowlingLaneBottom === bowlingLaneTop) return 1;
+                let t = (y - bowlingLaneTop) / (bowlingLaneBottom - bowlingLaneTop);
+                t = Math.max(0, Math.min(1, t));
+                return 0.86 + t * 0.14;
+            }
+            
             function renderLoop() {
                 ctx2d.clearRect(0, 0, renderWidth, renderHeight);
                 drawBowlingLane(ctx2d, renderWidth, renderHeight, laneLeft, laneRight, laneTop, laneBottom);
 
+                // === 呆呆鼠 ===
                 for (const m of bowlingMice) {
-                    const scale = getBowlingScale(m.y); const drawR = m.radius * scale;
-                    ctx2d.save(); ctx2d.translate(m.x, m.y); ctx2d.translate(0, Math.sin(m.bobPhase) * drawR * 0.1);
+                    const scale = getBowlingScale(m.y);
+                    const drawR = m.radius * scale;
+                    ctx2d.save();
+                    ctx2d.translate(m.x, m.y);
+                    const bob = Math.sin(m.bobPhase) * drawR * 0.1;
+                    ctx2d.translate(0, bob);
+                    ctx2d.beginPath();
+                    ctx2d.ellipse(2, drawR * 0.85, drawR * 1.1, drawR * 0.32, 0, 0, Math.PI * 2);
+                    ctx2d.fillStyle = 'rgba(0,0,0,0.4)';
+                    ctx2d.fill();
                     if (bowlingMouseImage && bowlingMouseImage.complete && bowlingMouseImage.naturalWidth > 0) {
-                        ctx2d.save(); ctx2d.beginPath(); ctx2d.arc(0, 0, drawR, 0, Math.PI * 2); ctx2d.clip(); ctx2d.drawImage(bowlingMouseImage, -drawR*1.2, -drawR*1.2, drawR*2.4, drawR*2.4); ctx2d.restore();
-                        ctx2d.beginPath(); ctx2d.arc(0, 0, drawR, 0, Math.PI * 2); ctx2d.strokeStyle = 'rgba(0,0,0,0.5)'; ctx2d.lineWidth = 1.5; ctx2d.stroke();
-                    } else { drawDefaultBowlingMouse(ctx2d, drawR); }
-                    ctx2d.restore();
-                }
-
-                const sortedPins = bowlingPins.slice().filter(p => p.body).sort((a, b) => a.body.position.y - b.body.position.y);
-                for (const p of sortedPins) {
-                    const pos = p.body.position; const ang = p.body.angle;
-                    const scale = getBowlingScale(pos.y); const drawR = p.radius * scale; const pinH = drawR * 3.8; const tilt = p.tilt || 0;
-
-                    ctx2d.save(); ctx2d.translate(pos.x, pos.y);
-                    if (tilt > 0.01) {
-                        const dir = p.fallDir || 0; const sinT = Math.sin(tilt * Math.PI / 2); const cosT = Math.cos(tilt * Math.PI / 2);
-                        ctx2d.save(); ctx2d.rotate(dir);
-                        ctx2d.beginPath(); ctx2d.ellipse(sinT * pinH * 0.45, 0, drawR * (1.2 + sinT * 2.8), drawR * 0.32, 0, 0, Math.PI * 2);
-                        ctx2d.fillStyle = `rgba(0,0,0,${0.35 + sinT * 0.25})`; ctx2d.fill(); ctx2d.restore();
-                        ctx2d.save(); ctx2d.rotate(dir); ctx2d.translate(sinT * drawR * 1.8, 0); ctx2d.scale(1 + sinT * 0.5, cosT * 0.85 + 0.15);
-                        if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) { ctx2d.drawImage(bowlingPinImage, -drawR*1.8, -drawR*1.8, drawR*3.6, drawR*3.6); } 
-                        else { draw3DPin(ctx2d, drawR, pinH); }
+                        ctx2d.save();
+                        ctx2d.beginPath();
+                        ctx2d.arc(0, 0, drawR, 0, Math.PI * 2);
+                        ctx2d.clip();
+                        const size = drawR * 2.4;
+                        ctx2d.drawImage(bowlingMouseImage, -size / 2, -size / 2, size, size);
                         ctx2d.restore();
+                        ctx2d.beginPath();
+                        ctx2d.arc(0, 0, drawR, 0, Math.PI * 2);
+                        ctx2d.strokeStyle = 'rgba(0,0,0,0.5)';
+                        ctx2d.lineWidth = 1.5;
+                        ctx2d.stroke();
                     } else {
-                        ctx2d.rotate(ang);
-                        if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) { ctx2d.drawImage(bowlingPinImage, -drawR*1.8, -drawR*1.8, drawR*3.6, drawR*3.6); } 
-                        else { draw3DPin(ctx2d, drawR, pinH); }
+                        drawDefaultBowlingMouse(ctx2d, drawR);
                     }
                     ctx2d.restore();
                 }
 
-                if (bowlingBall) {
-                    const bp = bowlingBall.position; const scale = getBowlingScale(bp.y); const drawR = BALL_RADIUS * scale;
-                    ctx2d.save(); ctx2d.translate(bp.x, bp.y); ctx2d.rotate(bowlingBall.angle);
-                    if (bowlingBallImage && bowlingBallImage.complete && bowlingBallImage.naturalWidth > 0) {
-                        ctx2d.beginPath(); ctx2d.ellipse(2, drawR * 0.9, drawR * 1.1, drawR * 0.3, 0, 0, Math.PI * 2); ctx2d.fillStyle = 'rgba(0,0,0,0.5)'; ctx2d.fill();
-                        ctx2d.save(); ctx2d.beginPath(); ctx2d.arc(0, 0, drawR, 0, Math.PI * 2); ctx2d.clip(); ctx2d.drawImage(bowlingBallImage, -drawR, -drawR, drawR*2, drawR*2); ctx2d.restore();
-                        const dark = ctx2d.createRadialGradient(-drawR * 0.2, -drawR * 0.2, drawR * 0.3, 0, 0, drawR); dark.addColorStop(0, 'rgba(0,0,0,0)'); dark.addColorStop(0.7, 'rgba(0,0,0,0.2)'); dark.addColorStop(1, 'rgba(0,0,0,0.65)');
-                        ctx2d.beginPath(); ctx2d.arc(0, 0, drawR, 0, Math.PI * 2); ctx2d.fillStyle = dark; ctx2d.fill();
-                        const hl = ctx2d.createRadialGradient(-drawR * 0.4, -drawR * 0.45, 0, -drawR * 0.4, -drawR * 0.45, drawR * 0.6); hl.addColorStop(0, 'rgba(255,255,255,0.95)'); hl.addColorStop(0.4, 'rgba(255,255,255,0.5)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-                        ctx2d.beginPath(); ctx2d.ellipse(-drawR * 0.4, -drawR * 0.45, drawR * 0.5, drawR * 0.32, -0.6, 0, Math.PI * 2); ctx2d.fillStyle = hl; ctx2d.fill();
-                        ctx2d.beginPath(); ctx2d.arc(0, 0, drawR, 0, Math.PI * 2); ctx2d.strokeStyle = 'rgba(0,0,0,0.7)'; ctx2d.lineWidth = 1.5; ctx2d.stroke();
-                    } else { draw3DBall(ctx2d, drawR); }
+                // === 球瓶（實時物理角度）===
+                const sortedPins = bowlingPins.slice().filter(p => p.body).sort((a, b) => a.body.position.y - b.body.position.y);
+
+                for (const p of sortedPins) {
+                    const pos = p.body.position;
+                    const ang = p.body.angle;
+                    const scale = getBowlingScale(pos.y);
+                    const drawR = p.radius * scale;
+                    const pinH = drawR * 3.8;
+
+                    ctx2d.save();
+                    ctx2d.translate(pos.x, pos.y);
+                    ctx2d.rotate(ang);
+
+                    if (bowlingPinImage && bowlingPinImage.complete && bowlingPinImage.naturalWidth > 0) {
+                        const size = drawR * 3.6;
+                        ctx2d.save();
+                        ctx2d.beginPath();
+                        ctx2d.ellipse(0, 0, drawR * 1.1, size * 0.5, 0, 0, Math.PI * 2);
+                        ctx2d.clip();
+                        ctx2d.drawImage(bowlingPinImage, -size / 2, -size / 2, size, size);
+                        ctx2d.restore();
+                    } else {
+                        draw3DPin(ctx2d, drawR, pinH);
+                    }
                     ctx2d.restore();
                 }
 
-                if (bowlingDragging && bowlingDragPower > 0.02) {
+                // === 球 ===
+                if (bowlingBall) {
+                    const bp = bowlingBall.position;
+                    const scale = getBowlingScale(bp.y);
+                    const drawR = BALL_RADIUS * scale;
                     ctx2d.save();
-                    const endY = bowlingBallRestY + (bowlingDragPower * renderHeight * 0.4);
-                    ctx2d.strokeStyle = 'rgba(255,220,80,0.9)'; ctx2d.lineWidth = 4; ctx2d.setLineDash([10, 7]);
-                    ctx2d.beginPath(); ctx2d.moveTo(bowlingBallRestX, bowlingBallRestY); ctx2d.lineTo(bowlingBallRestX, endY); ctx2d.stroke(); ctx2d.setLineDash([]);
-                    ctx2d.beginPath(); ctx2d.moveTo(bowlingBallRestX, endY); ctx2d.lineTo(bowlingBallRestX - 10, endY - 20); ctx2d.lineTo(bowlingBallRestX + 10, endY - 20); ctx2d.closePath(); ctx2d.fillStyle = 'rgba(255,220,80,0.95)'; ctx2d.fill();
-                    ctx2d.font = 'bold 16px "Noto Sans TC", sans-serif'; ctx2d.textAlign = 'center'; ctx2d.fillStyle = '#fff'; ctx2d.shadowColor = '#000'; ctx2d.shadowBlur = 4;
-                    ctx2d.fillText(`力度 ${Math.round(bowlingDragPower*100)}%`, bowlingBallRestX, endY + 25); ctx2d.shadowBlur = 0;
+                    ctx2d.translate(bp.x, bp.y);
+                    ctx2d.rotate(bowlingBall.angle);
+
+                    if (bowlingBallImage && bowlingBallImage.complete && bowlingBallImage.naturalWidth > 0) {
+                        ctx2d.beginPath();
+                        ctx2d.ellipse(2, drawR * 0.9, drawR * 1.1, drawR * 0.3, 0, 0, Math.PI * 2);
+                        ctx2d.fillStyle = 'rgba(0,0,0,0.5)';
+                        ctx2d.fill();
+                        ctx2d.save();
+                        ctx2d.beginPath();
+                        ctx2d.arc(0, 0, drawR, 0, Math.PI * 2);
+                        ctx2d.clip();
+                        const size = drawR * 2;
+                        ctx2d.drawImage(bowlingBallImage, -size / 2, -size / 2, size, size);
+                        ctx2d.restore();
+                        const dark = ctx2d.createRadialGradient(-drawR * 0.2, -drawR * 0.2, drawR * 0.3, 0, 0, drawR);
+                        dark.addColorStop(0, 'rgba(0,0,0,0)');
+                        dark.addColorStop(0.7, 'rgba(0,0,0,0.2)');
+                        dark.addColorStop(1, 'rgba(0,0,0,0.65)');
+                        ctx2d.beginPath();
+                        ctx2d.arc(0, 0, drawR, 0, Math.PI * 2);
+                        ctx2d.fillStyle = dark;
+                        ctx2d.fill();
+                        const hl = ctx2d.createRadialGradient(-drawR * 0.4, -drawR * 0.45, 0, -drawR * 0.4, -drawR * 0.45, drawR * 0.6);
+                        hl.addColorStop(0, 'rgba(255,255,255,0.95)');
+                        hl.addColorStop(0.4, 'rgba(255,255,255,0.5)');
+                        hl.addColorStop(1, 'rgba(255,255,255,0)');
+                        ctx2d.beginPath();
+                        ctx2d.ellipse(-drawR * 0.4, -drawR * 0.45, drawR * 0.5, drawR * 0.32, -0.6, 0, Math.PI * 2);
+                        ctx2d.fillStyle = hl;
+                        ctx2d.fill();
+                        ctx2d.beginPath();
+                        ctx2d.arc(0, 0, drawR, 0, Math.PI * 2);
+                        ctx2d.strokeStyle = 'rgba(0,0,0,0.7)';
+                        ctx2d.lineWidth = 1.5;
+                        ctx2d.stroke();
+                    } else {
+                        draw3DBall(ctx2d, drawR);
+                    }
                     ctx2d.restore();
                 }
+
+                // === 拖曳指示 ===
+                if (bowlingDragging) {
+                    ctx2d.save();
+                    const dx = bowlingDragCurrentX - bowlingDragStartX;
+                    const dy = bowlingDragCurrentY - bowlingDragStartY;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > 10) {
+                        ctx2d.strokeStyle = 'rgba(255,220,80,0.9)';
+                        ctx2d.lineWidth = 4;
+                        ctx2d.setLineDash([10, 7]);
+                        ctx2d.lineCap = 'round';
+                        ctx2d.beginPath();
+                        ctx2d.moveTo(bowlingDragStartX, bowlingDragStartY);
+                        ctx2d.lineTo(bowlingDragCurrentX, bowlingDragCurrentY);
+                        ctx2d.stroke();
+                        ctx2d.setLineDash([]);
+                        const nx = dx / dist;
+                        const ny = dy / dist;
+                        const arrowLen = 20;
+                        ctx2d.beginPath();
+                        ctx2d.moveTo(bowlingDragCurrentX, bowlingDragCurrentY);
+                        ctx2d.lineTo(bowlingDragCurrentX - nx * arrowLen + ny * 10, bowlingDragCurrentY - ny * arrowLen - nx * 10);
+                        ctx2d.lineTo(bowlingDragCurrentX - nx * arrowLen - ny * 10, bowlingDragCurrentY - ny * arrowLen + nx * 10);
+                        ctx2d.closePath();
+                        ctx2d.fillStyle = 'rgba(255,220,80,0.95)';
+                        ctx2d.fill();
+                        const power = Math.min(100, Math.round(dist / (renderHeight * 0.65) * 100));
+                        ctx2d.font = 'bold 14px "Noto Sans TC", sans-serif';
+                        ctx2d.textAlign = 'center';
+                        ctx2d.fillStyle = 'rgba(255,220,80,1)';
+                        ctx2d.shadowColor = 'rgba(0,0,0,0.8)';
+                        ctx2d.shadowBlur = 4;
+                        ctx2d.fillText(`力度 ${power}%`, bowlingDragCurrentX, bowlingDragCurrentY + 30);
+                        ctx2d.shadowBlur = 0;
+                    }
+                    ctx2d.restore();
+                }
+
                 bowlingRenderLoopId = requestAnimationFrame(renderLoop);
             }
             renderLoop();
 
             let lastPhysTime = performance.now();
             function physicsLoop(now) {
-                const dt = Math.min(now - lastPhysTime, 33); lastPhysTime = now;
-                for (let i = 0; i < 6; i++) { Engine.update(bowlingEngine, dt / 6); }
-                updateBowlingMice(); updatePinsTilt(); checkBowlingBallState();
+                const dt = Math.min(now - lastPhysTime, 33);
+                lastPhysTime = now;
+                const sub = 6;
+                for (let i = 0; i < sub; i++) {
+                    Engine.update(bowlingEngine, dt / sub);
+                }
+                updateBowlingMice();
+                checkBowlingBallState();
                 bowlingPhysicsLoopId = requestAnimationFrame(physicsLoop);
             }
             bowlingPhysicsLoopId = requestAnimationFrame(physicsLoop);
@@ -2101,72 +3102,269 @@
         function updateBowlingMice() {
             for (const m of bowlingMice) {
                 m.x += m.direction * m.speed;
-                if (m.x < bowlingLaneLeft + m.radius + 6) { m.x = bowlingLaneLeft + m.radius + 6; m.direction = 1; }
-                if (m.x > bowlingLaneRight - m.radius - 6) { m.x = bowlingLaneRight - m.radius - 6; m.direction = -1; }
+                if (m.x < bowlingLaneLeft + m.radius + 6) {
+                    m.x = bowlingLaneLeft + m.radius + 6;
+                    m.direction = 1;
+                }
+                if (m.x > bowlingLaneRight - m.radius - 6) {
+                    m.x = bowlingLaneRight - m.radius - 6;
+                    m.direction = -1;
+                }
                 m.bobPhase += 0.12;
+
                 if (bowlingBall && !bowlingBall.isStatic && bowlingState === "rolling") {
-                    const bp = bowlingBall.position; const dist = Math.hypot(bp.x - m.x, bp.y - m.y);
-                    if (dist < bowlingBallRadius + m.radius * 0.9) { const nx = (bp.x - m.x) / (dist || 1); const ny = (bp.y - m.y) / (dist || 1); const v = bowlingBall.velocity; Matter.Body.setVelocity(bowlingBall, { x: v.x * 0.55 + nx * 3.5, y: v.y * 0.55 + ny * 3.5 }); m.direction *= -1; m.x += m.direction * m.radius * 0.8; }
+                    const bp = bowlingBall.position;
+                    const dx = bp.x - m.x;
+                    const dy = bp.y - m.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < bowlingBallRadius + m.radius * 0.9) {
+                        const nx = dx / (dist || 1);
+                        const ny = dy / (dist || 1);
+                        const v = bowlingBall.velocity;
+                        Matter.Body.setVelocity(bowlingBall, {
+                            x: v.x * 0.55 + nx * 3.5,
+                            y: v.y * 0.55 + ny * 3.5
+                        });
+                        m.direction *= -1;
+                        m.x += m.direction * m.radius * 0.8;
+                    }
                 }
             }
         }
 
         function checkBowlingBallState() {
-            if (bowlingState !== "rolling" || !bowlingBall) return;
-            const bp = bowlingBall.position; const edges = getLaneEdgesAtY(bp.y);
-            if (bp.x < edges.left || bp.x > edges.right || bp.y < bowlingPitBottom) {
-                Matter.Composite.remove(bowlingEngine.world, bowlingBall); bowlingBall = null; bowlingState = "settling"; setTimeout(() => { endBowlingBall(); }, 800);
+            // 每幀檢查球瓶是否出界（掉入溝槽或後方凹槽）
+            for (const p of bowlingPins) {
+                if (!p.body || p.gone) continue;
+                const pos = p.body.position;
+                const edges = getLaneEdgesAtY(pos.y);
+                const outLeft = pos.x < edges.left - p.radius * 0.3;
+                const outRight = pos.x > edges.right + p.radius * 0.3;
+                const outBack = pos.y < bowlingLaneTop + (bowlingPitBottom - bowlingLaneTop) * 0.95;
+                if (outLeft || outRight || outBack) {
+                    // 出界：從 world 移除
+                    Matter.Composite.remove(bowlingEngine.world, p.body);
+                    p.body = null;
+                    p.gone = true;
+                    p.fallen = true;
+                    playPinHitSound();
+                } else {
+                    // 倒下判定：角度超過 60 度
+                    const ang = Math.abs(p.body.angle % Math.PI);
+                    const tiltFromUpright = Math.min(ang, Math.PI - ang);
+                    if (tiltFromUpright > Math.PI / 3) {
+                        p.fallen = true;
+                    }
+                }
+            }
+
+            if (bowlingState !== "rolling") { checkBowlingBallState._t = 0; return; }
+            if (!bowlingBall || bowlingBall.isStatic) return;
+
+            const vel = bowlingBall.velocity;
+            const speed = Math.hypot(vel.x, vel.y);
+            // 球停了 + 球瓶也大致停了
+            let allPinsQuiet = true;
+            for (const p of bowlingPins) {
+                if (!p.body || p.gone) continue;
+                const pv = p.body.velocity;
+                if (Math.hypot(pv.x, pv.y) > 1.2) { allPinsQuiet = false; break; }
+            }
+
+            if (speed < 0.8 && allPinsQuiet) {
+                if (!checkBowlingBallState._t) checkBowlingBallState._t = performance.now();
+                else if (performance.now() - checkBowlingBallState._t > 700) {
+                    checkBowlingBallState._t = 0;
+                    endBowlingBall();
+                }
+            } else {
+                checkBowlingBallState._t = 0;
             }
         }
 
         function launchBowlingBall(vx, vy) {
-            if (bowlingState !== "idle" || !bowlingBall) return;
-            Matter.Body.setStatic(bowlingBall, false); Matter.Body.setVelocity(bowlingBall, { x: vx, y: vy }); Matter.Body.setAngularVelocity(bowlingBall, 0.15);
-            bowlingState = "rolling"; playBowlingRollSound();
+            if (bowlingState !== "idle") return;
+            if (!bowlingBall) return;
+            Matter.Body.setStatic(bowlingBall, false);
+            Matter.Body.setVelocity(bowlingBall, { x: vx, y: vy });
+            Matter.Body.setAngularVelocity(bowlingBall, 0.15);
+            bowlingState = "rolling";
+            playBowlingRollSound();
         }
 
         function endBowlingBall() {
+            if (!bowlingBall) return;
+            if (bowlingState !== "rolling") return;
+            bowlingState = "settling";
+
+            // 計算這球打下幾瓶（不含之前已倒的）
             let newKnocked = 0;
-            for (const p of bowlingPins) { if (p.gone && !p.counted) { p.counted = true; newKnocked++; } else if (p.fallen && !p.gone && !p.counted) { p.counted = true; newKnocked++; } }
-            bowlingPinsKnockedThisFrame = newKnocked; bowlingFramePins = newKnocked; bowlingScore += newKnocked; updateBowlingUI();
-            setTimeout(() => { advanceBowlingFrame(); }, 1600);
+            for (const p of bowlingPins) {
+                if (p.gone && !p.counted) {
+                    p.counted = true;
+                    newKnocked++;
+                } else if (p.fallen && !p.gone && !p.counted) {
+                    p.counted = true;
+                    newKnocked++;
+                }
+            }
+
+            bowlingPinsKnockedThisFrame += newKnocked;
+            bowlingFramePins = bowlingPinsKnockedThisFrame;
+            bowlingScore += newKnocked * 2;
+            updateBowlingUI();
+
+            const standingCount = bowlingPins.filter(p => !p.fallen && !p.gone && p.body).length;
+
+            if (bowlingBallInFrame === 1) {
+                if (standingCount === 0 && bowlingPins.length > 0) {
+                    bowlingScore += 10;
+                    playStrikeSound();
+                    updateBowlingUI();
+                    setTimeout(() => { advanceBowlingFrame(); }, 1600);
+                    return;
+                }
+                setTimeout(() => {
+                    // 移除所有倒下的瓶，只留站著的
+                    for (const p of bowlingPins) {
+                        if ((p.fallen || p.gone) && p.body) {
+                            Matter.Composite.remove(bowlingEngine.world, p.body);
+                            p.body = null;
+                            p.gone = true;
+                        }
+                    }
+                    resetBowlingBallForNextThrow();
+                    bowlingBallInFrame = 2;
+                    updateBowlingUI();
+                }, 1400);
+            } else {
+                if (standingCount === 0 && bowlingPins.length > 0) {
+                    bowlingScore += 5;
+                    playStrikeSound();
+                }
+                updateBowlingUI();
+                setTimeout(() => { advanceBowlingFrame(); }, 1600);
+            }
         }
 
         function resetBowlingBallForNextThrow() {
             if (bowlingBall) {
-                Matter.Body.setStatic(bowlingBall, true); Matter.Body.setPosition(bowlingBall, { x: bowlingBallRestX, y: bowlingBallRestY });
-                Matter.Body.setVelocity(bowlingBall, { x: 0, y: 0 }); Matter.Body.setAngularVelocity(bowlingBall, 0); Matter.Body.setAngle(bowlingBall, 0);
-            } else {
-                const inv = { visible: false };
-                bowlingBall = Matter.Bodies.circle(bowlingBallRestX, bowlingBallRestY, bowlingBallRadius, { isStatic: true, restitution: 0.25, friction: 0.02, frictionAir: 0.004, density: 0.0035, slop: 0.01, render: inv, label: 'bowlingBall' });
-                Matter.Composite.add(bowlingEngine.world, bowlingBall);
+                Matter.Body.setStatic(bowlingBall, true);
+                Matter.Body.setPosition(bowlingBall, { x: bowlingBallRestX, y: bowlingBallRestY });
+                Matter.Body.setVelocity(bowlingBall, { x: 0, y: 0 });
+                Matter.Body.setAngularVelocity(bowlingBall, 0);
+                Matter.Body.setAngle(bowlingBall, 0);
             }
             bowlingState = "idle";
         }
 
         function advanceBowlingFrame() {
-            if (bowlingFrame >= bowlingMaxFrames) { endBowlingGame(); return; }
-            bowlingFrame++; bowlingBallInFrame = 1; bowlingFramePins = 0; bowlingPinsKnockedThisFrame = 0;
+            if (bowlingFrame >= bowlingMaxFrames) {
+                endBowlingGame();
+                return;
+            }
+            bowlingFrame++;
+            bowlingBallInFrame = 1;
+            bowlingFramePins = 0;
+            bowlingPinsKnockedThisFrame = 0;
             if (!bowlingEngine || !bowlingPinParams) return;
-            for (const p of bowlingPins) { if (p.body) Matter.Composite.remove(bowlingEngine.world, p.body); }
-            bowlingPins = placePins(bowlingPinParams); resetBowlingBallForNextThrow(); updateBowlingUI();
+
+            for (const p of bowlingPins) {
+                if (p.body) Matter.Composite.remove(bowlingEngine.world, p.body);
+            }
+            bowlingPins = [];
+
+            const params = bowlingPinParams;
+            const Bodies = Matter.Bodies, Composite = Matter.Composite;
+            let count = 0;
+            const totalToBuild = Math.min(bowlingPinCount, 10);
+            const maxRows = 4;
+            const rowCounts = [1, 2, 3, 4];
+            for (let row = 0; row < maxRows && count < totalToBuild; row++) {
+                const rowCount = rowCounts[row];
+                const rowY = params.pinAreaTop + (maxRows - 1 - row) * params.rowSpacing;
+                const rowStartX = params.pinCenterX - (rowCount - 1) * params.pinSpacing / 2;
+                for (let i = 0; i < rowCount && count < totalToBuild; i++) {
+                    const x = rowStartX + i * params.pinSpacing;
+                    const body = Bodies.rectangle(x, rowY, params.pinRadius * 1.6, params.pinRadius * 5, {
+                        restitution: 0.18,
+                        friction: 0.05,
+                        frictionStatic: 0.1,
+                        frictionAir: 0.012,
+                        density: 0.0018,
+                        slop: 0.01,
+                        angle: 0,
+                        render: { visible: false },
+                        label: 'bowlingPin',
+                        chamfer: { radius: params.pinRadius * 0.4 }
+                    });
+                    Composite.add(bowlingEngine.world, body);
+                    bowlingPins.push({
+                        body: body,
+                        homeX: x,
+                        homeY: rowY,
+                        homeAngle: 0,
+                        radius: params.pinRadius,
+                        fallen: false,
+                        gone: false
+                    });
+                    count++;
+                }
+            }
+
+            resetBowlingBallForNextThrow();
+            updateBowlingUI();
         }
 
-        async function endBowlingGame() {
-            bowlingState = "done"; const isWin = bowlingScore >= bowlingTargetScore;
-            try { await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "bowling", won: `🎳 保齡球：${bowlingScore} 分${isWin ? ' (達標🎉)' : ''}`, code: "", time: Date.now(), group: honorUnlockedGroup, showOnBoard: isWin }); } catch (e) { console.error("寫入保齡球紀錄失敗", e); }
-            setTimeout(() => { if (isWin && !bowlingAwardedBonus) { bowlingAwardedBonus = true; awardBowlingBonus(); } else { showBowlingResultModal(); } }, 500);
+        function endBowlingGame() {
+            bowlingState = "done";
+            setTimeout(() => {
+                if (bowlingScore >= bowlingTargetScore && !bowlingAwardedBonus) {
+                    bowlingAwardedBonus = true;
+                    awardBowlingBonus();
+                } else {
+                    showBowlingResultModal();
+                }
+            }, 500);
         }
 
         async function awardBowlingBonus() {
             try {
-                await runTransaction(ref(db, `playedUsers/${currentPlayerName}`), (cur) => (!cur) ? { drawCount: 0, lastDrawTime: Date.now() } : { ...cur, drawCount: Math.max(0, (cur.drawCount || 0) - 1) });
-                document.getElementById("modalTitle").innerText = "🎉 恭喜達標！"; document.getElementById("modalTitle").className = "text-2xl font-black mb-2 text-rose-500";
+                const playedRef = ref(db, `playedUsers/${currentPlayerName}`);
+                await runTransaction(playedRef, (cur) => {
+                    if (!cur) return { drawCount: 0, lastDrawTime: Date.now() };
+                    const dc = cur.drawCount || 0;
+                    return { ...cur, drawCount: Math.max(0, dc - 1) };
+                });
+
+                try {
+                    await push(ref(db, `drawRecords/${currentPlayerName}`), {
+                        type: "bowling-bonus",
+                        won: `🎳 保齡球達標：${bowlingScore} 分`,
+                        code: "",
+                        time: Date.now(),
+                        group: honorUnlockedGroup,
+                        showOnBoard: true
+                    });
+                } catch (e) { console.error(e); }
+
+                document.getElementById("modalTitle").innerText = "🎉 恭喜達標！";
+                document.getElementById("modalTitle").className = "text-2xl font-black mb-2 text-rose-500";
                 document.getElementById("modalPrizeName").innerText = `總分 ${bowlingScore} 分！`;
-                const pointsInfo = document.getElementById("modalPointsInfo"); if (pointsInfo) { pointsInfo.innerText = "🎁 獲得 1 次扭蛋抽獎機會！"; pointsInfo.classList.remove("hidden"); }
-                document.getElementById("modalTicketCode").style.display = "none"; document.getElementById("copyHint").style.display = "none";
-                document.querySelector("#winModal button:last-child").innerText = "🎰 前往扭蛋機"; document.getElementById("winModal").style.display = "flex"; playWinSound();
-            } catch (e) { alert("獎勵處理失敗"); }
+                const pointsInfo = document.getElementById("modalPointsInfo");
+                if (pointsInfo) {
+                    pointsInfo.innerText = "🎁 獲得 1 次扭蛋抽獎機會！";
+                    pointsInfo.classList.remove("hidden");
+                }
+                document.getElementById("modalTicketCode").style.display = "none";
+                document.getElementById("copyHint").style.display = "none";
+                document.querySelector("#winModal button:last-child").innerText = "🎰 前往扭蛋機";
+                document.getElementById("winModal").style.display = "flex";
+                playWinSound();
+            } catch (e) {
+                console.error("保齡球獎勵失敗", e);
+                alert("獎勵處理失敗");
+            }
         }
 
         function showBowlingResultModal() {
@@ -2174,17 +3372,30 @@
             document.getElementById("modalTitle").innerText = isWin ? "🎉 恭喜達標！" : "🎳 再接再厲！";
             document.getElementById("modalTitle").className = `text-2xl font-black mb-2 ${isWin ? 'text-rose-500' : 'text-gray-500'}`;
             document.getElementById("modalPrizeName").innerText = `總分 ${bowlingScore} 分（目標 ${bowlingTargetScore} 分）`;
-            document.getElementById("modalPointsInfo").classList.add("hidden"); document.getElementById("modalTicketCode").style.display = "none"; document.getElementById("copyHint").style.display = "none";
-            document.querySelector("#winModal button:last-child").innerText = "收下結果"; document.getElementById("winModal").style.display = "flex"; if (isWin) playWinSound();
+            const pointsInfo = document.getElementById("modalPointsInfo");
+            if (pointsInfo) pointsInfo.classList.add("hidden");
+            document.getElementById("modalTicketCode").style.display = "none";
+            document.getElementById("copyHint").style.display = "none";
+            document.querySelector("#winModal button:last-child").innerText = "收下結果";
+            document.getElementById("winModal").style.display = "flex";
+            if (isWin) playWinSound();
         }
 
         window.closeModal = function() {
-            document.getElementById("winModal").style.display = "none"; document.getElementById("luckyEgg").className = "gacha-lucky-egg";
-            document.getElementById("modalTicketCode").style.display = "block"; document.getElementById("copyHint").style.display = "block";
-            const slotVisible = document.getElementById("slotSystemArea").style.display !== "none"; const pachinkoVisible = document.getElementById("pachinkoSystemArea").style.display !== "none"; const bowlingVisible = document.getElementById("bowlingSystemArea").style.display !== "none";
-            if (slotVisible) { showSlotSystem(); } else if (pachinkoVisible) { showPachinkoSystem(); } else if (bowlingVisible) { showDrawSystem(); }
+            document.getElementById("winModal").style.display = "none";
+            document.getElementById("luckyEgg").className = "gacha-lucky-egg";
+            document.getElementById("modalTicketCode").style.display = "block";
+            document.getElementById("copyHint").style.display = "block";
+            const slotVisible = document.getElementById("slotSystemArea").style.display !== "none";
+            const pachinkoVisible = document.getElementById("pachinkoSystemArea").style.display !== "none";
+            const bowlingVisible = document.getElementById("bowlingSystemArea").style.display !== "none";
+            if (slotVisible) { showSlotSystem(); }
+            else if (pachinkoVisible) { showPachinkoSystem(); }
+            else if (bowlingVisible) { showDrawSystem(); }
             else {
-                const drawCount = globalPlayedUsers[currentPlayerName]?.drawCount || 0; const limit = getMaxDrawsForPlayer(currentPlayerName); const remaining = limit - drawCount;
+                const drawCount = globalPlayedUsers[currentPlayerName]?.drawCount || 0;
+                const limit = getMaxDrawsForPlayer(currentPlayerName);
+                const remaining = limit - drawCount;
                 if (remaining > 0 && !isAdminMode) { showDrawSystem(); updateDrawCountDisplay(); }
                 else { showPointsSystem(); document.getElementById("drawActionArea").classList.add("hidden"); document.getElementById("alreadyPlayedMsg").classList.remove("hidden"); }
                 isAdminMode = false;
@@ -2195,8 +3406,10 @@
 
         function openConfirmModal() {
             if (isDrawing) return;
-            const name = document.getElementById("playerName").value; if (!name) { alert("請先選擇名字"); return; }
-            const drawCount = globalPlayedUsers[name]?.drawCount || 0; const limit = getMaxDrawsForPlayer(name);
+            const name = document.getElementById("playerName").value;
+            if (!name) { alert("請先選擇名字"); return; }
+            const drawCount = globalPlayedUsers[name]?.drawCount || 0;
+            const limit = getMaxDrawsForPlayer(name);
             if (!isAdminMode && drawCount >= limit) { alert("抽獎次數已用完"); return; }
             if (disabledPlayers[name]) { alert("此玩家已被禁止抽獎"); return; }
             document.getElementById("confirmModal").style.display = "flex";
