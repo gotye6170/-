@@ -402,6 +402,15 @@
             if (dbListenersStarted) return;
             dbListenersStarted = true;
 
+onValue(ref(db, "groupSettings"), (snap) => {
+    globalGroupSettings = snap.val() || {};
+    rebuildGroupMaps();
+    updatePlayerSelect();
+    renderPrizeBoard(lastPrizes);
+    renderHonorBoard(lastDrawRecords);
+    renderBowlingScoreBoard(lastBowlingScores);
+});
+            
             onValue(ref(db, "settings/closed"), (snap) => {
                 const overlay = document.getElementById("closedOverlay");
                 if (overlay) overlay.style.display = (snap.val() === true) ? "flex" : "none";
@@ -548,15 +557,25 @@
             }
         });
 
-        const groupPassMap = {
-            "皮皮888": "皮皮",
-            "龜蜜888": "GM"
-        };
-        const groupMembersMap = {
-            "皮皮": ["貝果", "怡蒨", "７７", "安鴻", "當家", "立涵"],
-            "GM": ["皮夾", "睏寶", "伶", "昀", "瑜"]
-        };
-        const allPlayerNames = ["貝果", "怡蒨", "７７", "安鴻", "當家", "立涵", "皮夾", "睏寶", "伶", "昀", "瑜"];
+let globalGroupSettings = {};
+let groupPassMap = {};      // { "密語": "群組名" }
+let groupMembersMap = {};   // { "群組名": ["成員1", ...] }
+let allPlayerNames = [];    // 所有成員的扁平陣列
+
+function rebuildGroupMaps() {
+    groupPassMap = {};
+    groupMembersMap = {};
+    const namesSet = new Set();
+    Object.entries(globalGroupSettings).forEach(([name, g]) => {
+        if (!g) return;
+        if (g.password) groupPassMap[g.password] = name;
+        if (Array.isArray(g.members)) {
+            groupMembersMap[name] = g.members;
+            g.members.forEach(m => namesSet.add(m));
+        }
+    });
+    allPlayerNames = Array.from(namesSet);
+}
 
         let currentPlayerName = "";
         let isAdminMode = false;
@@ -715,12 +734,17 @@
         }
 
         function updatePlayerSelect() {
-            const select = document.getElementById("playerName");
-            if (!select) return;
-            if (!unlockedGroup) {
-                select.innerHTML = '<option value="" disabled selected>🔒 請先解鎖群組名單 🔒</option>';
-                select.value = "";
-                return;
+    const select = document.getElementById("playerName");
+    if (!select) return;
+    if (!unlockedGroup) {
+        select.innerHTML = '<option value="" disabled selected>🔒 請先解鎖群組名單 🔒</option>';
+        select.value = "";
+        return;
+    }
+    // 如果 Firebase 還沒載入群組資料，顯示等待訊息
+    if (Object.keys(globalGroupSettings).length === 0) {
+        select.innerHTML = '<option value="" disabled selected>⏳ 載入群組資料中...</option>';
+        return;
             }
             const allowedNames = groupMembersMap[unlockedGroup] || [];
             const availableNames = allowedNames.filter(name => globalDisabledPlayers[name] !== true);
