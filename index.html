@@ -2111,32 +2111,46 @@ function rebuildGroupMaps() {
     const rows = [];
     let remaining = total;
     let rowSize = 1;
-    // 生成 [1, 2, 3, 4...] 的陣列
     while (remaining > 0) {
         const countInRow = Math.min(rowSize, remaining);
         rows.push(countInRow);
         remaining -= countInRow;
         rowSize++;
     }
-            
-    rows.reverse();
-            
+    
+    // 確保球瓶排列正確（上多下少）
+    rows.reverse(); 
+    
     const numRows = rows.length;
     const pitH = (bowlingLaneBottom - bowlingLaneTop) * 0.10;
     const deckTopY = bowlingLaneTop + pitH + Math.max(16, (bowlingLaneBottom - bowlingLaneTop) * 0.05);
-    const maxDeckSpan = Math.min((bowlingLaneBottom - bowlingLaneTop) * 0.36, Math.max(48, numRows * 13));
-    const rowStepY = numRows > 1 ? maxDeckSpan / (numRows - 1) : 0;
-    const positions = [];
     
-    // 確保 rIdx=0 (最上方) 對應 rows[0] (數量最少)
+    // 【修改點 1：上下間距】
+    // 將 0.36 改大到 0.48 (增加垂直總跨度)
+    // 將 13 改大到 20 (增加每排之間的基礎距離)
+    const maxDeckSpan = Math.min((bowlingLaneBottom - bowlingLaneTop) * 0.48, Math.max(48, numRows * 20));
+    const rowStepY = numRows > 1 ? maxDeckSpan / (numRows - 1) : 0;
+    
+    const positions = [];
     for (let rIdx = 0; rIdx < numRows; rIdx++) {
         const countInRow = rows[rIdx];
         const y = deckTopY + rIdx * rowStepY;
         const edges = getLaneEdgesAtY(y);
-        const baseSpacing = Math.max(8, Math.min(18, (edges.width * 0.78) / Math.max(1, numRows)));
+        
+        // 【修改點 2：左右間距】
+        // 將 0.78 改大到 0.95 (拉寬水平佔比)
+        // 將上限 18 改大到 26 (允許球瓶之間有更寬的間隙)
+        // 將下限 8 改大到 10 (避免球瓶重疊)
+        const baseSpacing = Math.max(10, Math.min(26, (edges.width * 0.95) / Math.max(1, numRows)));
+        
         const startX = edges.cx - ((countInRow - 1) * baseSpacing) / 2;
         for (let cIdx = 0; cIdx < countInRow; cIdx++) {
-            positions.push({ x: startX + cIdx * baseSpacing, y, row: rIdx, col: cIdx });
+            positions.push({
+                x: startX + cIdx * baseSpacing,
+                y,
+                row: rIdx,
+                col: cIdx
+            });
         }
     }
     return positions;
