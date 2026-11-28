@@ -1782,17 +1782,17 @@ function rebuildGroupMaps() {
     let sum = 0;
     while (sum + maxRow < count) { sum += maxRow; maxRow++; }
     
-    // 每個瓶子佔用寬度 (直徑 14 + 理想間隙 10 = 24)
-    const unitWidth = 24;
+    // 每個瓶子至少需要 22px 的寬度 (包含間隙)
+    const unitWidth = 22;
     const topWidthNeeded = maxRow * unitWidth;
     
     // 假設球道底部基礎寬度約為 320
     const baseBottomWidth = 320;
-    // 計算頂部需要的縮放係數，並保留 15% 邊距
-    let factor = (topWidthNeeded * 1.15) / baseBottomWidth;
+    // 計算頂部需要的縮放係數，並保留 20% 邊距 (1.2倍)
+    let factor = (topWidthNeeded * 1.2) / baseBottomWidth;
     
-    // 確保最小值，並設定上限防止太誇張
-    return Math.max(0.82, Math.min(1.6, factor));
+    // 確保最小值，並放寬上限防止太誇張
+    return Math.max(0.82, Math.min(1.8, factor));
 }
 
         function getLaneEdgesAtY(y) {
@@ -2145,34 +2145,58 @@ function rebuildGroupMaps() {
     rows.reverse(); // 上多下少
     
     const numRows = rows.length;
+    const maxCountInRow = rows[0];
     const laneH = bowlingLaneBottom - bowlingLaneTop;
     const pitH = laneH * 0.10;
     
-    // 1號瓶固定位置
-    const deckBottomY = bowlingLaneTop + laneH * 0.38;
+    // 1. 決定垂直範圍
+    const deckBottomY = bowlingLaneTop + laneH * 0.38; // 1號瓶固定位置
     const deckTopY = bowlingLaneTop + pitH + Math.max(10, laneH * 0.04);
-
-    // 垂直間距：在上方 1/3 區域均勻分佈
     const availableHeight = deckBottomY - deckTopY;
-    const verticalGap = numRows > 1 ? availableHeight / (numRows - 1) : 0;
-
-    // 水平間距：固定理想值 24px，絕對不壓縮！
-    const horizontalGap = 24;
-
-    const totalTriangleHeight = (numRows - 1) * verticalGap;
+    
+    // 2. 先假設一個理想的垂直間距，用來估算頂部 Y
+    let idealVerticalGap = numRows > 1 ? availableHeight / (numRows - 1) : 0;
+    const totalTriangleHeight = (numRows - 1) * idealVerticalGap;
     const actualTopY = deckBottomY - totalTriangleHeight;
+
+    // 3. 關鍵：取得頂部 Y 的球道寬度
+    const topEdges = getLaneEdgesAtY(actualTopY);
+    const maxAllowedWidth = topEdges.width * 0.92; // 保留 8% 邊距，絕對不超出球道
+    
+    // 4. 計算水平間距：必須小於等於可用寬度
+    let horizontalGap = maxCountInRow > 1 ? (maxAllowedWidth / (maxCountInRow - 1)) : 24;
+    
+    // 限制最小間距，防止太擠
+    horizontalGap = Math.max(16, horizontalGap); 
+    
+    // 5. 根據水平間距重新計算垂直間距，保持等邊三角形美感 (約 0.866 比例)
+    let verticalGap = horizontalGap * 0.866; 
+    // 如果垂直空間不夠，就使用 availableHeight 平均分配
+    if (numRows > 1 && verticalGap * (numRows - 1) > availableHeight) {
+        verticalGap = availableHeight / (numRows - 1);
+    }
+
+    // 6. 重新計算實際頂部 Y (靠下對齊)
+    const finalTotalHeight = (numRows - 1) * verticalGap;
+    const finalTopY = deckBottomY - finalTotalHeight;
 
     const centerX = (bowlingLaneLeft + bowlingLaneRight) / 2;
     const positions = [];
     
     for (let rIdx = 0; rIdx < numRows; rIdx++) {
         const countInRow = rows[rIdx];
-        const y = actualTopY + rIdx * verticalGap;
-        const startX = centerX - (countInRow - 1) * horizontalGap / 2;
+        const y = finalTopY + rIdx * verticalGap;
+        
+        // 安全網：每一排都根據當排的球道寬度來檢查，如果太寬就稍微縮小間距
+        const currentEdges = getLaneEdgesAtY(y);
+        const maxGapAtY = countInRow > 1 ? (currentEdges.width * 0.92) / (countInRow - 1) : horizontalGap;
+        const currentGap = Math.min(horizontalGap, maxGapAtY);
+        
+        const startX = centerX - (countInRow - 1) * currentGap / 2;
         
         for (let cIdx = 0; cIdx < countInRow; cIdx++) {
             positions.push({
-                x: startX + cIdx * horizontalGap,
+                x: startX + cIdx * currentGap,
                 y,
                 row: rIdx,
                 col: cIdx
