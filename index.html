@@ -416,6 +416,15 @@ onValue(ref(db, "groupSettings"), (snap) => {
                 if (overlay) overlay.style.display = (snap.val() === true) ? "flex" : "none";
             });
 
+            onValue(ref(db, "groupSettings"), (snap) => {
+    globalGroupSettings = snap.val() || {};
+    rebuildGroupMaps();
+    updatePlayerSelect();
+    renderPrizeBoard(lastPrizes);
+    renderHonorBoard(lastDrawRecords);
+    renderBowlingScoreBoard(lastBowlingScores);
+});
+
             onValue(ref(db, "prizes"), (snap) => {
                 lastPrizes = snap.val() || {};
                 renderPrizeBoard(lastPrizes);
