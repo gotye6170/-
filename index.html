@@ -547,7 +547,6 @@
         let bowlingPinImage = null;
         let bowlingMouseImage = null;
         let bowlingDragging = false;
-        let bowlingDragMode = "none";
         let bowlingDragStartX = 0;
         let bowlingDragStartY = 0;
         let bowlingDragCurrentX = 0;
@@ -2929,22 +2928,58 @@ bowlingPinRadius = pinParams.pinRadius;
                 return { x: (cx - rect.left) * scaleX, y: (cy - rect.top) * scaleY };
             }
 
-                        function startDrag(e) {
+                        let bowlingDragPower = 0;
+
+            function startDrag(e) {
                 if (bowlingState !== "idle") return;
                 if (!currentPlayerName) return;
                 const p = getCanvasPoint(e);
+                const dist = Math.hypot(p.x - bowlingBallRestX, p.y - bowlingBallRestY);
+                // 放寬點擊範圍（只要在球附近就可以拉）
+                if (dist > BALL_RADIUS * 8) return;
                 
-                // 限制只能在下半部點擊拖曳
-                if (p.y < bowlingLaneTop + (bowlingLaneBottom - bowlingLaneTop) * 0.5) return;
-
                 bowlingDragging = true;
-                bowlingDragMode = "none";
-                bowlingDragStartX = p.x;
-                bowlingDragStartY = p.y;
-                bowlingDragCurrentX = p.x;
-                bowlingDragCurrentY = p.y;
+                bowlingDragPower = 0;
+                if (e.cancelable) e.preventDefault();
+            }
+
+            function moveDrag(e) {
+                if (!bowlingDragging) return;
+                const p = getCanvasPoint(e);
+                
+                // 1. 根據手指的 X 座標移動球，並限制在球道內
+                const laneEdges = getLaneEdgesAtY(bowlingBallRestY);
+                let newX = p.x;
+                newX = Math.max(laneEdges.left + bowlingBallRadius, Math.min(laneEdges.right - bowlingBallRadius, newX));
+                bowlingBallRestX = newX;
+                if (bowlingBall) {
+                    Matter.Body.setPosition(bowlingBall, { x: newX, y: bowlingBallRestY });
+                }
+                
+                // 2. 根據手指往下拉的距離計算力度
+                const dy = p.y - bowlingBallRestY; 
+                const maxDist = renderHeight * 0.4;
+                if (dy > 0) {
+                    bowlingDragPower = Math.min(1, dy / maxDist);
+                } else {
+                    bowlingDragPower = 0;
+                }
                 
                 if (e.cancelable) e.preventDefault();
+            }
+
+            function endDrag(e) {
+                if (!bowlingDragging) return;
+                bowlingDragging = false;
+                
+                // 如果力度大於 5%，就發射
+                if (bowlingDragPower > 0.05) {
+                    const minSpeed = 6;
+                    const maxSpeed = 18;
+                    const speed = minSpeed + bowlingDragPower * (maxSpeed - minSpeed);
+                    launchBowlingBall(0, -speed); // 直直往前飛
+                }
+                bowlingDragPower = 0;
             }
 
             function moveDrag(e) {
@@ -3200,41 +3235,41 @@ for (const p of sortedPins) {
                     ctx2d.restore();
                 }
 
-                // === 拖曳指示 ===
-                if (bowlingDragging && bowlingDragMode === "pull") {
+                                // === 拖曳指示 ===
+                if (bowlingDragging && bowlingDragPower > 0.02) {
                     ctx2d.save();
-                    const dx = bowlingDragCurrentX - bowlingDragStartX;
-                    const dy = bowlingDragCurrentY - bowlingDragStartY;
-                    const dist = Math.hypot(dx, dy);
-                    if (dist > 10) {
-                        ctx2d.strokeStyle = 'rgba(255,220,80,0.9)';
-                        ctx2d.lineWidth = 4;
-                        ctx2d.setLineDash([10, 7]);
-                        ctx2d.lineCap = 'round';
-                        ctx2d.beginPath();
-                        ctx2d.moveTo(bowlingDragStartX, bowlingDragStartY);
-                        ctx2d.lineTo(bowlingDragCurrentX, bowlingDragCurrentY);
-                        ctx2d.stroke();
-                        ctx2d.setLineDash([]);
-                        const nx = dx / dist;
-                        const ny = dy / dist;
-                        const arrowLen = 20;
-                        ctx2d.beginPath();
-                        ctx2d.moveTo(bowlingDragCurrentX, bowlingDragCurrentY);
-                        ctx2d.lineTo(bowlingDragCurrentX - nx * arrowLen + ny * 10, bowlingDragCurrentY - ny * arrowLen - nx * 10);
-                        ctx2d.lineTo(bowlingDragCurrentX - nx * arrowLen - ny * 10, bowlingDragCurrentY - ny * arrowLen + nx * 10);
-                        ctx2d.closePath();
-                        ctx2d.fillStyle = 'rgba(255,220,80,0.95)';
-                        ctx2d.fill();
-                        const power = Math.min(100, Math.round(dist / (renderHeight * 0.65) * 100));
-                        ctx2d.font = 'bold 14px "Noto Sans TC", sans-serif';
-                        ctx2d.textAlign = 'center';
-                        ctx2d.fillStyle = 'rgba(255,220,80,1)';
-                        ctx2d.shadowColor = 'rgba(0,0,0,0.8)';
-                        ctx2d.shadowBlur = 4;
-                        ctx2d.fillText(`力度 ${power}%`, bowlingDragCurrentX, bowlingDragCurrentY + 30);
-                        ctx2d.shadowBlur = 0;
-                    }
+                    const startX = bowlingBallRestX;
+                    const startY = bowlingBallRestY;
+                    const endY = startY + (bowlingDragPower * renderHeight * 0.4);
+                    
+                    ctx2d.strokeStyle = 'rgba(255,220,80,0.9)';
+                    ctx2d.lineWidth = 4;
+                    ctx2d.setLineDash([10, 7]);
+                    ctx2d.lineCap = 'round';
+                    ctx2d.beginPath();
+                    ctx2d.moveTo(startX, startY);
+                    ctx2d.lineTo(startX, endY);
+                    ctx2d.stroke();
+                    ctx2d.setLineDash([]);
+                    
+                    // 畫箭頭
+                    ctx2d.beginPath();
+                    ctx2d.moveTo(startX, endY);
+                    ctx2d.lineTo(startX - 10, endY - 20);
+                    ctx2d.lineTo(startX + 10, endY - 20);
+                    ctx2d.closePath();
+                    ctx2d.fillStyle = 'rgba(255,220,80,0.95)';
+                    ctx2d.fill();
+                    
+                    // 畫力度文字
+                    const powerText = Math.round(bowlingDragPower * 100);
+                    ctx2d.font = 'bold 16px "Noto Sans TC", sans-serif';
+                    ctx2d.textAlign = 'center';
+                    ctx2d.fillStyle = 'rgba(255,220,80,1)';
+                    ctx2d.shadowColor = 'rgba(0,0,0,0.8)';
+                    ctx2d.shadowBlur = 4;
+                    ctx2d.fillText(`力度 ${powerText}%`, startX, endY + 25);
+                    ctx2d.shadowBlur = 0;
                     ctx2d.restore();
                 }
 
