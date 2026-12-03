@@ -937,23 +937,23 @@ function playBowlingPinHitSound() {
         window.handleNameChange = handleNameChange;
 
         function updateChoiceButtonsVisibility() {
-            const btnDraw = document.getElementById("btnGoDraw");
-            const btnSlot = document.getElementById("btnGoSlot");
-            const btnPachinko = document.getElementById("btnGoPachinko");
-            const btnBowling = document.getElementById("btnGoBowling");
-            const m = currentGameMode;
-            const showDraw = ["both", "gacha", "gacha_slot", "gacha_pachinko", "gacha_bowling", "gacha_slot_bowling", "gacha_pachinko_bowling"].includes(m);
-            const showSlot = ["both", "slot", "gacha_slot", "slot_pachinko", "gacha_slot_bowling", "slot_pachinko_bowling"].includes(m);
-            const showPachinko = ["both", "pachinko", "gacha_pachinko", "slot_pachinko", "gacha_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
-            const showBowling = ["both", "bowling", "gacha_bowling", "gacha_slot_bowling", "gacha_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
-            const showScoop = ["both", "scoop", "gacha_scoop", "slot_scoop", "pachinko_scoop", "bowling_scoop"].includes(m);
-const btnScoop = document.getElementById("btnGoScoop");
-if (btnScoop) btnScoop.classList.toggle("hidden", !showScoop);
-            if (btnDraw) btnDraw.classList.toggle("hidden", !showDraw);
-            if (btnSlot) btnSlot.classList.toggle("hidden", !showSlot);
-            if (btnPachinko) btnPachinko.classList.toggle("hidden", !showPachinko);
-            if (btnBowling) btnBowling.classList.toggle("hidden", !showBowling);
-        }
+    const btnDraw = document.getElementById("btnGoDraw");
+    const btnSlot = document.getElementById("btnGoSlot");
+    const btnPachinko = document.getElementById("btnGoPachinko");
+    const btnBowling = document.getElementById("btnGoBowling");
+    const btnScoop = document.getElementById("btnGoScoop");
+    const m = currentGameMode;
+    const showDraw = ["both", "gacha", "gacha_slot", "gacha_pachinko", "gacha_bowling", "gacha_scoop", "gacha_slot_bowling", "gacha_pachinko_bowling", "gacha_slot_pachinko_bowling"].includes(m);
+    const showSlot = ["both", "slot", "gacha_slot", "slot_pachinko", "gacha_slot_bowling", "gacha_slot_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
+    const showPachinko = ["both", "pachinko", "gacha_pachinko", "slot_pachinko", "gacha_pachinko_bowling", "gacha_slot_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
+    const showBowling = ["both", "bowling", "gacha_bowling", "gacha_slot_bowling", "gacha_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
+    const showScoop = ["both", "scoop", "gacha_scoop"].includes(m);
+    if (btnDraw) btnDraw.classList.toggle("hidden", !showDraw);
+    if (btnSlot) btnSlot.classList.toggle("hidden", !showSlot);
+    if (btnPachinko) btnPachinko.classList.toggle("hidden", !showPachinko);
+    if (btnBowling) btnBowling.classList.toggle("hidden", !showBowling);
+    if (btnScoop) btnScoop.classList.toggle("hidden", !showScoop);
+}
 
         function cleanupPachinko() {
             if (pachinkoRenderLoopId) { cancelAnimationFrame(pachinkoRenderLoopId); pachinkoRenderLoopId = null; }
@@ -977,55 +977,49 @@ if (btnScoop) btnScoop.classList.toggle("hidden", !showScoop);
         }
 
         window.selectMode = function(mode) {
-            if (!currentPlayerName) return;
-            if (mode === "bowling") {
-    const bowlingCount = globalPlayedUsers[currentPlayerName]?.bowlingCount || 0;
-    const limit = getMaxBowlingGamesForPlayer(currentPlayerName);
-    if (limit > 0 && bowlingCount >= limit && !isAdminMode) {
-        showNotice("⚠️", "次數已用完", `你已用完保齡球遊玩次數（${bowlingCount}/${limit}）。`);
+    if (!currentPlayerName) return;
+    cleanupPachinko();
+    cleanupBowling(true);
+    cleanupScoop();
+    currentMode = mode;
+    isPointsAreaOpen = false;
+    document.getElementById("choiceScreen").classList.add("hidden");
+    document.getElementById("pointsArea").classList.add("hidden");
+    document.getElementById("drawSystemArea").classList.toggle("hidden", mode !== "gacha");
+    document.getElementById("slotSystemArea").classList.toggle("hidden", mode !== "slot");
+    document.getElementById("pachinkoSystemArea").classList.toggle("hidden", mode !== "pachinko");
+    document.getElementById("bowlingSystemArea").classList.toggle("hidden", mode !== "bowling");
+    document.getElementById("scoopSystemArea").classList.toggle("hidden", mode !== "scoop");
+    updateDrawCountDisplay();
+    if (mode === "slot") resetReelsPosition();
+    if (mode === "pachinko") { buildPachinkoBoard(); initPachinkoLever(); }
+    if (mode === "bowling") { startNewBowlingSession(); }
+    if (mode === "scoop") { buildScoopBoard(); }
+};
+    
+        window.goBack = function() {
+    cleanupPachinko();
+    cleanupBowling(true);
+    cleanupScoop();
+    if (currentMode !== null || isPointsAreaOpen) {
+        currentMode = null;
+        isPointsAreaOpen = false;
+        document.getElementById("choiceScreen").classList.remove("hidden");
+        document.getElementById("drawSystemArea").classList.add("hidden");
+        document.getElementById("slotSystemArea").classList.add("hidden");
+        document.getElementById("pachinkoSystemArea").classList.add("hidden");
+        document.getElementById("bowlingSystemArea").classList.add("hidden");
+        document.getElementById("scoopSystemArea").classList.add("hidden");
+        document.getElementById("pointsArea").classList.add("hidden");
+        updateChoiceButtonsVisibility();
         return;
     }
-}
-            cleanupScoop();
-            cleanupPachinko();
-            cleanupBowling(true);
-            currentMode = mode;
-            isPointsAreaOpen = false;
-            document.getElementById("choiceScreen").classList.add("hidden");
-            document.getElementById("pointsArea").classList.add("hidden");
-            document.getElementById("drawSystemArea").classList.toggle("hidden", mode !== "gacha");
-            document.getElementById("slotSystemArea").classList.toggle("hidden", mode !== "slot");
-            document.getElementById("pachinkoSystemArea").classList.toggle("hidden", mode !== "pachinko");
-            document.getElementById("bowlingSystemArea").classList.toggle("hidden", mode !== "bowling");
-            updateDrawCountDisplay();
-            if (mode === "slot") resetReelsPosition();
-            if (mode === "pachinko") { buildPachinkoBoard(); initPachinkoLever(); }
-            if (mode === "bowling") { startNewBowlingSession(); }
-            if (mode === "scoop") { buildScoopBoard(); }
-        };
-
-        window.goBack = function() {
-            cleanupPachinko();
-            cleanupBowling(true);
-            cleanupScoop();
-            if (currentMode !== null || isPointsAreaOpen) {
-                currentMode = null;
-                isPointsAreaOpen = false;
-                document.getElementById("choiceScreen").classList.remove("hidden");
-                document.getElementById("drawSystemArea").classList.add("hidden");
-                document.getElementById("slotSystemArea").classList.add("hidden");
-                document.getElementById("pachinkoSystemArea").classList.add("hidden");
-                document.getElementById("bowlingSystemArea").classList.add("hidden");
-                document.getElementById("pointsArea").classList.add("hidden");
-                updateChoiceButtonsVisibility();
-                return;
-            }
-            currentPlayerName = "";
-            const select = document.getElementById("playerName");
-            if (select) select.value = "";
-            document.getElementById("contentArea").classList.add("hidden");
-            document.getElementById("controlPanel").classList.remove("hidden");
-        };
+    currentPlayerName = "";
+    const select = document.getElementById("playerName");
+    if (select) select.value = "";
+    document.getElementById("contentArea").classList.add("hidden");
+    document.getElementById("controlPanel").classList.remove("hidden");
+};
 
         window.backFromPoints = function() {
             isPointsAreaOpen = false;
