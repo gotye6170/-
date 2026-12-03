@@ -343,22 +343,6 @@
                         <div class="bowling-aim-hint" id="bowlingAimHint">階段 1：左右拖曳球或按「鎖定位置」；階段 2：按住往後拖拉決定方向與力道，放開即發球</div>
                     </div>
                 </div>
-
-<div id="scoopSystemArea" class="w-full hidden">
-    <div class="bowling-machine" style="background: linear-gradient(180deg, #0f4c75 0%, #1b262c 100%);">
-        <div class="bowling-top-lights"><div class="slot-light"></div><div class="slot-light"></div><div class="slot-light"></div><div class="slot-light"></div><div class="slot-light"></div></div>
-        <h3 class="bowling-title" id="scoopTitleDisplay">🐠 呆呆捞仓鼠</h3>
-        <div id="scoopContainer" class="bowling-container" style="background: #001f3f; touch-action: none;"></div>
-        <div class="bowling-phase-bar">
-            <span class="bowling-phase-badge">移动网子，点击「捞」按钮捕捉仓鼠！</span>
-            <button id="scoopActionBtn" type="button" class="bowling-confirm-pos-btn" style="background: linear-gradient(135deg, #06b6d4, #0891b2);">🥅 捞！</button>
-        </div>
-        <div class="bowling-info">
-            <div class="bowling-stat"><span class="bowling-stat-label">剩余次数</span><span class="bowling-stat-value" id="scoopCountDisplay">0</span></div>
-        </div>
-    </div>
-</div>
-                
                 <div id="choiceScreen" class="w-full hidden mt-4">
                     <div class="bg-white/80 backdrop-blur-md rounded-3xl p-6 shadow-xl border border-white space-y-4">
                         <h3 class="text-center font-black text-lg text-slate-800">選擇你要進入的專區</h3>
@@ -367,9 +351,6 @@
                             <button id="btnGoSlot" onclick="selectMode('slot')" class="choice-btn choice-btn-slot hidden"><span class="text-2xl">🎰</span><span>幸運拉霸機</span></button>
                             <button id="btnGoPachinko" onclick="selectMode('pachinko')" class="choice-btn choice-btn-pachinko hidden"><span class="text-2xl">🎱</span><span>幸運彈珠台</span></button>
                             <button id="btnGoBowling" onclick="selectMode('bowling')" class="choice-btn choice-btn-bowling hidden"><span class="text-2xl">🎳</span><span>呆呆保齡球</span></button>
-                            <button id="btnGoScoop" onclick="selectMode('scoop')" class="choice-btn choice-btn-scoop hidden" style="background: linear-gradient(135deg, #06b6d4, #0891b2); color: white; box-shadow: 0 8px 20px rgba(8, 145, 178, 0.35);">
-    <span class="text-2xl">🐠</span><span>呆呆捞仓鼠</span>
-</button>
                             <button id="btnGoPoints" onclick="openPointsArea()" class="choice-btn choice-btn-points"><span class="text-2xl">🪙</span><span>點數錢包 / 兌換</span></button>
                         </div>
                     </div>
@@ -937,23 +918,20 @@ function playBowlingPinHitSound() {
         window.handleNameChange = handleNameChange;
 
         function updateChoiceButtonsVisibility() {
-    const btnDraw = document.getElementById("btnGoDraw");
-    const btnSlot = document.getElementById("btnGoSlot");
-    const btnPachinko = document.getElementById("btnGoPachinko");
-    const btnBowling = document.getElementById("btnGoBowling");
-    const btnScoop = document.getElementById("btnGoScoop");
-    const m = currentGameMode;
-    const showDraw = ["both", "gacha", "gacha_slot", "gacha_pachinko", "gacha_bowling", "gacha_scoop", "gacha_slot_bowling", "gacha_pachinko_bowling", "gacha_slot_pachinko_bowling"].includes(m);
-    const showSlot = ["both", "slot", "gacha_slot", "slot_pachinko", "gacha_slot_bowling", "gacha_slot_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
-    const showPachinko = ["both", "pachinko", "gacha_pachinko", "slot_pachinko", "gacha_pachinko_bowling", "gacha_slot_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
-    const showBowling = ["both", "bowling", "gacha_bowling", "gacha_slot_bowling", "gacha_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
-    const showScoop = ["both", "scoop", "gacha_scoop"].includes(m);
-    if (btnDraw) btnDraw.classList.toggle("hidden", !showDraw);
-    if (btnSlot) btnSlot.classList.toggle("hidden", !showSlot);
-    if (btnPachinko) btnPachinko.classList.toggle("hidden", !showPachinko);
-    if (btnBowling) btnBowling.classList.toggle("hidden", !showBowling);
-    if (btnScoop) btnScoop.classList.toggle("hidden", !showScoop);
-}
+            const btnDraw = document.getElementById("btnGoDraw");
+            const btnSlot = document.getElementById("btnGoSlot");
+            const btnPachinko = document.getElementById("btnGoPachinko");
+            const btnBowling = document.getElementById("btnGoBowling");
+            const m = currentGameMode;
+            const showDraw = ["both", "gacha", "gacha_slot", "gacha_pachinko", "gacha_bowling", "gacha_slot_bowling", "gacha_pachinko_bowling"].includes(m);
+            const showSlot = ["both", "slot", "gacha_slot", "slot_pachinko", "gacha_slot_bowling", "slot_pachinko_bowling"].includes(m);
+            const showPachinko = ["both", "pachinko", "gacha_pachinko", "slot_pachinko", "gacha_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
+            const showBowling = ["both", "bowling", "gacha_bowling", "gacha_slot_bowling", "gacha_pachinko_bowling", "slot_pachinko_bowling"].includes(m);
+            if (btnDraw) btnDraw.classList.toggle("hidden", !showDraw);
+            if (btnSlot) btnSlot.classList.toggle("hidden", !showSlot);
+            if (btnPachinko) btnPachinko.classList.toggle("hidden", !showPachinko);
+            if (btnBowling) btnBowling.classList.toggle("hidden", !showBowling);
+        }
 
         function cleanupPachinko() {
             if (pachinkoRenderLoopId) { cancelAnimationFrame(pachinkoRenderLoopId); pachinkoRenderLoopId = null; }
@@ -970,56 +948,55 @@ function playBowlingPinHitSound() {
             if (saveIfActive) {
                 commitBowlingScoreIfNeeded(true);
             }
-        function cleanupScoop() {
-    if (scoopAnimId) { cancelAnimationFrame(scoopAnimId); scoopAnimId = null; }
-}
-            
         }
 
         window.selectMode = function(mode) {
-    if (!currentPlayerName) return;
-    cleanupPachinko();
-    cleanupBowling(true);
-    cleanupScoop();
-    currentMode = mode;
-    isPointsAreaOpen = false;
-    document.getElementById("choiceScreen").classList.add("hidden");
-    document.getElementById("pointsArea").classList.add("hidden");
-    document.getElementById("drawSystemArea").classList.toggle("hidden", mode !== "gacha");
-    document.getElementById("slotSystemArea").classList.toggle("hidden", mode !== "slot");
-    document.getElementById("pachinkoSystemArea").classList.toggle("hidden", mode !== "pachinko");
-    document.getElementById("bowlingSystemArea").classList.toggle("hidden", mode !== "bowling");
-    document.getElementById("scoopSystemArea").classList.toggle("hidden", mode !== "scoop");
-    updateDrawCountDisplay();
-    if (mode === "slot") resetReelsPosition();
-    if (mode === "pachinko") { buildPachinkoBoard(); initPachinkoLever(); }
-    if (mode === "bowling") { startNewBowlingSession(); }
-    if (mode === "scoop") { buildScoopBoard(); }
-};
-    
-        window.goBack = function() {
-    cleanupPachinko();
-    cleanupBowling(true);
-    cleanupScoop();
-    if (currentMode !== null || isPointsAreaOpen) {
-        currentMode = null;
-        isPointsAreaOpen = false;
-        document.getElementById("choiceScreen").classList.remove("hidden");
-        document.getElementById("drawSystemArea").classList.add("hidden");
-        document.getElementById("slotSystemArea").classList.add("hidden");
-        document.getElementById("pachinkoSystemArea").classList.add("hidden");
-        document.getElementById("bowlingSystemArea").classList.add("hidden");
-        document.getElementById("scoopSystemArea").classList.add("hidden");
-        document.getElementById("pointsArea").classList.add("hidden");
-        updateChoiceButtonsVisibility();
+            if (!currentPlayerName) return;
+            if (mode === "bowling") {
+    const bowlingCount = globalPlayedUsers[currentPlayerName]?.bowlingCount || 0;
+    const limit = getMaxBowlingGamesForPlayer(currentPlayerName);
+    if (limit > 0 && bowlingCount >= limit && !isAdminMode) {
+        showNotice("⚠️", "次數已用完", `你已用完保齡球遊玩次數（${bowlingCount}/${limit}）。`);
         return;
     }
-    currentPlayerName = "";
-    const select = document.getElementById("playerName");
-    if (select) select.value = "";
-    document.getElementById("contentArea").classList.add("hidden");
-    document.getElementById("controlPanel").classList.remove("hidden");
-};
+}
+            cleanupPachinko();
+            cleanupBowling(true);
+            currentMode = mode;
+            isPointsAreaOpen = false;
+            document.getElementById("choiceScreen").classList.add("hidden");
+            document.getElementById("pointsArea").classList.add("hidden");
+            document.getElementById("drawSystemArea").classList.toggle("hidden", mode !== "gacha");
+            document.getElementById("slotSystemArea").classList.toggle("hidden", mode !== "slot");
+            document.getElementById("pachinkoSystemArea").classList.toggle("hidden", mode !== "pachinko");
+            document.getElementById("bowlingSystemArea").classList.toggle("hidden", mode !== "bowling");
+            updateDrawCountDisplay();
+            if (mode === "slot") resetReelsPosition();
+            if (mode === "pachinko") { buildPachinkoBoard(); initPachinkoLever(); }
+            if (mode === "bowling") { startNewBowlingSession(); }
+        };
+
+        window.goBack = function() {
+            cleanupPachinko();
+            cleanupBowling(true);
+            if (currentMode !== null || isPointsAreaOpen) {
+                currentMode = null;
+                isPointsAreaOpen = false;
+                document.getElementById("choiceScreen").classList.remove("hidden");
+                document.getElementById("drawSystemArea").classList.add("hidden");
+                document.getElementById("slotSystemArea").classList.add("hidden");
+                document.getElementById("pachinkoSystemArea").classList.add("hidden");
+                document.getElementById("bowlingSystemArea").classList.add("hidden");
+                document.getElementById("pointsArea").classList.add("hidden");
+                updateChoiceButtonsVisibility();
+                return;
+            }
+            currentPlayerName = "";
+            const select = document.getElementById("playerName");
+            if (select) select.value = "";
+            document.getElementById("contentArea").classList.add("hidden");
+            document.getElementById("controlPanel").classList.remove("hidden");
+        };
 
         window.backFromPoints = function() {
             isPointsAreaOpen = false;
@@ -2839,246 +2816,6 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             }
         });
 
-// ---------- 捞仓鼠游戏核心 ----------
-let scoopConfig = { title: "🐠 呆呆捞仓鼠", hamsterCount: 3, hamsterImage: "", netImage: "" };
-let scoopHamsters = [];
-let scoopNet = { x: 0, y: 0, isDipping: false, dipProgress: 0 };
-let scoopAnimId = null;
-let scoopCanvas = null, scoopCtx = null;
-let scoopWidth = 420, scoopHeight = 400;
-let scoopHamsterImgObj = null, scoopNetImgObj = null;
-
-function loadScoopImages() {
-    if (scoopConfig.hamsterImage) {
-        if (!scoopHamsterImgObj) scoopHamsterImgObj = new Image();
-        scoopHamsterImgObj.src = scoopConfig.hamsterImage;
-    } else { scoopHamsterImgObj = null; }
-    if (scoopConfig.netImage) {
-        if (!scoopNetImgObj) scoopNetImgObj = new Image();
-        scoopNetImgObj.src = scoopConfig.netImage;
-    } else { scoopNetImgObj = null; }
-}
-
-class ScoopHamster {
-    constructor(id, x, y, prizeId, prizeData) {
-        this.id = id;
-        this.x = x;
-        this.y = y;
-        this.vx = (Math.random() - 0.5) * 1.5;
-        this.vy = (Math.random() - 0.5) * 1.5;
-        this.size = 35;
-        this.prizeId = prizeId;
-        this.prizeData = prizeData;
-        this.caught = false;
-    }
-    update(w, h) {
-        if (this.caught) return;
-        this.x += this.vx;
-        this.y += this.vy;
-        if (this.x < this.size/2 || this.x > w - this.size/2) this.vx *= -1;
-        if (this.y < this.size/2 || this.y > h - this.size/2) this.vy *= -1;
-        // 随机改变方向
-        if (Math.random() < 0.02) {
-            this.vx += (Math.random() - 0.5) * 0.5;
-            this.vy += (Math.random() - 0.5) * 0.5;
-            const speed = Math.hypot(this.vx, this.vy);
-            if (speed > 2) { this.vx = (this.vx/speed)*2; this.vy = (this.vy/speed)*2; }
-        }
-    }
-    draw(ctx) {
-        if (this.caught) return;
-        ctx.save();
-        ctx.translate(this.x, this.y);
-        if (scoopHamsterImgObj && scoopHamsterImgObj.complete) {
-            ctx.drawImage(scoopHamsterImgObj, -this.size/2, -this.size/2, this.size, this.size);
-        } else {
-            // 预设仓鼠绘图
-            ctx.beginPath(); ctx.ellipse(0, 0, this.size/2, this.size/2.5, 0, 0, Math.PI*2);
-            ctx.fillStyle = '#f5c97a'; ctx.fill();
-            ctx.beginPath(); ctx.arc(-this.size/4, -this.size/4, this.size/6, 0, Math.PI*2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(this.size/4, -this.size/4, this.size/6, 0, Math.PI*2); ctx.fillStyle = '#000'; ctx.fill();
-        }
-        ctx.restore();
-    }
-}
-
-function buildScoopBoard() {
-    const container = document.getElementById("scoopContainer");
-    if (!container) return;
-    container.innerHTML = "";
-    if (scoopAnimId) { cancelAnimationFrame(scoopAnimId); scoopAnimId = null; }
-    
-    const baseW = container.clientWidth || 380;
-    scoopWidth = Math.max(280, Math.min(520, baseW));
-    scoopHeight = Math.round(scoopWidth * 0.9);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    
-    scoopCanvas = document.createElement("canvas");
-    scoopCanvas.width = Math.round(scoopWidth * dpr);
-    scoopCanvas.height = Math.round(scoopHeight * dpr);
-    scoopCanvas.style.width = scoopWidth + "px";
-    scoopCanvas.style.height = scoopHeight + "px";
-    container.appendChild(scoopCanvas);
-    
-    scoopCtx = scoopCanvas.getContext("2d");
-    scoopCtx.scale(dpr, dpr);
-    
-    // 初始化仓鼠
-    scoopHamsters = [];
-    const availablePrizes = Object.entries(lastPrizes || {}).filter(([, p]) => p && (Number(p.quantity)||0) > 0);
-    
-    for (let i = 0; i < scoopConfig.hamsterCount; i++) {
-        let prizeId = "", prizeData = { name: "铭谢惠顾" };
-        if (availablePrizes.length > 0) {
-            const randomPrize = availablePrizes[Math.floor(Math.random() * availablePrizes.length)];
-            prizeId = randomPrize[0];
-            prizeData = randomPrize[1];
-        }
-        scoopHamsters.push(new ScoopHamster(i, Math.random()*(scoopWidth-60)+30, Math.random()*(scoopHeight-60)+30, prizeId, prizeData));
-    }
-    
-    scoopNet.x = scoopWidth / 2;
-    scoopNet.y = scoopHeight - 50;
-    scoopNet.isDipping = false;
-    scoopNet.dipProgress = 0;
-    
-    // 事件监听
-    scoopCanvas.onmousemove = (e) => {
-        const rect = scoopCanvas.getBoundingClientRect();
-        scoopNet.x = (e.clientX - rect.left) * (scoopWidth / rect.width);
-        scoopNet.y = (e.clientY - rect.top) * (scoopHeight / rect.height);
-    };
-    scoopCanvas.ontouchmove = (e) => {
-        e.preventDefault();
-        const rect = scoopCanvas.getBoundingClientRect();
-        const touch = e.touches[0];
-        scoopNet.x = (touch.clientX - rect.left) * (scoopWidth / rect.width);
-        scoopNet.y = (touch.clientY - rect.top) * (scoopHeight / rect.height);
-    };
-    
-    document.getElementById("scoopActionBtn").onclick = triggerScoopDip;
-    
-    stepScoop();
-}
-
-function triggerScoopDip() {
-    if (scoopNet.isDipping) return;
-    scoopNet.isDipping = true;
-    scoopNet.dipProgress = 0;
-}
-
-function stepScoop() {
-    if (!scoopCtx) return;
-    
-    // 绘制水池背景
-    scoopCtx.fillStyle = '#001f3f';
-    scoopCtx.fillRect(0, 0, scoopWidth, scoopHeight);
-    // 水波纹效果
-    scoopCtx.fillStyle = 'rgba(255,255,255,0.05)';
-    for(let i=0; i<5; i++) {
-        scoopCtx.beginPath();
-        scoopCtx.arc(scoopWidth/2, scoopHeight/2, 50 + i*40 + Math.sin(Date.now()*0.002 + i)*10, 0, Math.PI*2);
-        scoopCtx.fill();
-    }
-    
-    // 更新与绘制仓鼠
-    let caughtHamster = null;
-    for (const h of scoopHamsters) {
-        h.update(scoopWidth, scoopHeight);
-        h.draw(scoopCtx);
-    }
-    
-    // 网子下压动画
-    if (scoopNet.isDipping) {
-        scoopNet.dipProgress += 0.1;
-        if (scoopNet.dipProgress >= 1) {
-            scoopNet.isDipping = false;
-            scoopNet.dipProgress = 0;
-            // 碰撞检测
-            for (const h of scoopHamsters) {
-                if (!h.caught && Math.hypot(h.x - scoopNet.x, h.y - scoopNet.y) < h.size) {
-                    h.caught = true;
-                    caughtHamster = h;
-                    break;
-                }
-            }
-            if (caughtHamster) {
-                // 中奖结算
-                setTimeout(() => handleScoopWin(caughtHamster), 500);
-            }
-        }
-    }
-    
-    // 绘制网子
-    scoopCtx.save();
-    scoopCtx.translate(scoopNet.x, scoopNet.y + (scoopNet.isDipping ? scoopNet.dipProgress * 20 : 0));
-    if (scoopNetImgObj && scoopNetImgObj.complete) {
-        scoopCtx.drawImage(scoopNetImgObj, -40, -40, 80, 80);
-    } else {
-        // 预设网子
-        scoopCtx.beginPath(); scoopCtx.arc(0, 0, 30, 0, Math.PI*2);
-        scoopCtx.fillStyle = 'rgba(255,255,255,0.3)'; scoopCtx.fill();
-        scoopCtx.strokeStyle = '#fff'; scoopCtx.lineWidth = 3; scoopCtx.stroke();
-        scoopCtx.beginPath(); scoopCtx.moveTo(0, 30); scoopCtx.lineTo(0, 60);
-        scoopCtx.strokeStyle = '#8b4513'; scoopCtx.lineWidth = 5; scoopCtx.stroke();
-    }
-    scoopCtx.restore();
-    
-    scoopAnimId = requestAnimationFrame(stepScoop);
-}
-
-async function handleScoopWin(hamster) {
-    const prizeId = hamster.prizeId;
-    const prizeData = hamster.prizeData;
-    
-    // 扣除次数与库存逻辑（参考扭蛋机）
-    const drawCount = globalPlayedUsers[currentPlayerName]?.drawCount || 0;
-    const limit = getMaxDrawsForPlayer(currentPlayerName);
-    
-    try {
-        if (!isAdminMode) {
-            const tx = await runTransaction(ref(db, `playedUsers/${currentPlayerName}`), (cur) => {
-                if (cur && cur.drawCount >= limit) return;
-                if (cur === null) return { drawCount: 1, lastDrawTime: Date.now() };
-                return { ...cur, drawCount: (cur.drawCount || 0) + 1, lastDrawTime: Date.now() };
-            });
-            if (!tx.committed) { showNotice("⚠️", "次数不足", "抽奖次数已达上限。"); return; }
-            globalPlayedUsers[currentPlayerName] = { ...(globalPlayedUsers[currentPlayerName] || {}), drawCount: drawCount + 1, lastDrawTime: Date.now() };
-            updateDrawCountDisplay();
-        }
-        
-        // 扣库存
-        if (prizeId && !isAdminMode) {
-            await runTransaction(ref(db, `prizes/${prizeId}/quantity`), cur => (cur === null || cur <= 0) ? undefined : cur - 1);
-        }
-        
-        // 记录
-        if (!isAdminMode) {
-            await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "scoop", won: prizeData.name || prizeId, code: "", time: Date.now(), group: honorUnlockedGroup || unlockedGroup, showOnBoard: true });
-        }
-        
-        showSlotWinModal(prizeData.name || prizeId, "", 0);
-    } catch (e) {
-        console.error(e);
-        showNotice("❌", "游戏失败", e.message);
-    }
-}
-
-// 在 startAppListeners 中加入监听
-onValue(ref(db, "settings/scoop"), (snap) => {
-    const s = snap.val() || {};
-    scoopConfig = {
-        title: s.title || "🐠 呆呆捞仓鼠",
-        hamsterCount: Number(s.hamsterCount) || 3,
-        hamsterImage: s.hamsterImage || "",
-        netImage: s.netImage || ""
-    };
-    const titleEl = document.getElementById("scoopTitleDisplay");
-    if (titleEl) titleEl.textContent = scoopConfig.title;
-    loadScoopImages();
-    if (currentMode === "scoop" && currentPlayerName) buildScoopBoard();
-});
-    
         // ---------- 點數錢包與兌換商店 ----------
         window.openPointsArea = function() {
             if (!currentPlayerName) return;
