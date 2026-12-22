@@ -9,6 +9,7 @@
     <title>呆呆幸運抽獎 🌟</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js"></script>
+    <script src="https://upload-widget.cloudinary.com/global/all.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
@@ -212,7 +213,7 @@
         .rank-2 { background: linear-gradient(135deg, #e5e7eb, #9ca3af); border: 2px solid #fff; }
         .rank-3 { background: linear-gradient(135deg, #fdba74, #ea580c); border: 2px solid #fff; }
 
-        /* ---------- 撈湯圓專區樣式（已修復 .bowl-body） ---------- */
+        /* ---------- 撈湯圓專區樣式 ---------- */
         #tangyuanSystemArea .ty-scope {
             font-family: 'Noto Sans TC', sans-serif;
             background: radial-gradient(circle at top, #fff1f2 0%, #ffe4e6 45%, #fde68a 100%);
@@ -473,7 +474,7 @@
                     </div>
                 </div>
 
-                <!-- 撈湯圓專區（已移除玩家自行上傳圖片功能） -->
+                <!-- 撈湯圓專區 -->
                 <div id="tangyuanSystemArea" class="w-full hidden">
                     <div class="ty-scope space-y-4">
                         <div class="glass-card p-4 flex flex-col items-center text-center gap-2">
@@ -504,6 +505,9 @@
 
                             <div class="flex flex-wrap items-center justify-center gap-2.5">
                                 <button id="scoopBtn" onclick="startScoop()" class="btn-scoop">🥄 撈！</button>
+                                <button type="button" onclick="openCustomUploadModal()" class="px-4 py-2.5 rounded-full bg-white border-2 border-amber-400 text-amber-900 font-black text-xs hover:bg-amber-50 cursor-pointer">
+                                    📤 上傳自訂湯圓圖片
+                                </button>
                             </div>
 
                             <div id="resultBanner" class="hidden p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-left">
@@ -521,10 +525,28 @@
                         <div class="glass-card p-4 space-y-3">
                             <div class="flex items-center justify-between gap-2">
                                 <h2 class="font-black text-base text-rose-900">🍡 湯圓與獎品對照</h2>
-                                <span class="text-[11px] text-amber-800 font-bold">冬至快樂</span>
+                                <span class="text-[11px] text-amber-800 font-bold">預設普通=銘謝惠顧</span>
                             </div>
                             <div id="tangyuanLegendList" class="space-y-2 max-h-[260px] overflow-y-auto pr-1"></div>
                         </div>
+                    </div>
+                </div>
+
+                <!-- 玩家自行上傳湯圓圖片彈窗 -->
+                <div id="uploadModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h3 class="font-black text-lg text-rose-900">📤 上傳自訂湯圓圖片</h3>
+                            <button type="button" onclick="closeCustomUploadModal()" class="text-sm font-bold text-slate-500">關閉</button>
+                        </div>
+                        <p class="text-xs text-slate-600">你可以直接上傳圖片取得網址，並套用到本機碗面預覽（若要永久寫入全站湯圓設定，請至管理後台「🥣 冬至撈湯圓設定」貼上）。</p>
+                        <button type="button" onclick="triggerUserCloudinaryUpload()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm">
+                            選擇 / 上傳湯圓圖片
+                        </button>
+                        <input id="customUploadUrlInput" type="text" placeholder="或直接貼上圖片網址 https://..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                        <button type="button" onclick="applyLocalCustomTangyuanImage()" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm">
+                            套用至目前碗面湯圓
+                        </button>
                     </div>
                 </div>
 
@@ -586,6 +608,8 @@
             authDomain: "daidaikunbao.firebaseapp.com",
             databaseURL: "https://daidaikunbao-default-rtdb.firebaseio.com/"
         };
+        const CLOUDINARY_CLOUD_NAME = "ypveg7ny";
+        const CLOUDINARY_UPLOAD_PRESET = "DaiDai";
 
         const app = initializeApp(firebaseConfig);
         const db = getDatabase(app);
@@ -628,6 +652,7 @@
         // 撈湯圓設定
         let tangyuanSettings = { title: "🥣 冬至撈湯圓", count: 14, defaultConsolationText: "銘謝惠顧", soupColor: "#5c1a1b" };
         let tangyuanTypes = {};
+        let localOverrideImage = "";
         let isScooping = false;
 
         let pachinkoEngine = null, pachinkoRender = null, pachinkoBall = null;
@@ -1300,14 +1325,21 @@
             }).join("");
         }
 
-        // ---------- 撈湯圓核心 ----------
+        // ---------- 撈湯圓核心（已修復：使用 quantity 扣庫存 + 防止重複抽中） ----------
         function getDefaultTangyuanTypes() {
             return {
-                ty_normal: { name: "普通白湯圓", image: "", weight: 60, prizeId: "", isDefaultConsolation: true },
-                ty_sesame: { name: "芝麻黃金湯圓", image: "", weight: 25, prizeId: "", isDefaultConsolation: false },
-                ty_matcha: { name: "抹茶招財湯圓", image: "", weight: 10, prizeId: "", isDefaultConsolation: false },
-                ty_taro: { name: "芋泥大獎湯圓", image: "", weight: 5, prizeId: "", isDefaultConsolation: false }
+                ty_normal: { name: "普通白湯圓", image: "", quantity: 10, prizeId: "", isDefaultConsolation: true },
+                ty_sesame: { name: "芝麻黃金湯圓", image: "", quantity: 3, prizeId: "", isDefaultConsolation: false },
+                ty_matcha: { name: "抹茶招財湯圓", image: "", quantity: 2, prizeId: "", isDefaultConsolation: false },
+                ty_taro: { name: "芋泥大獎湯圓", image: "", quantity: 1, prizeId: "", isDefaultConsolation: false }
             };
+        }
+
+        function getTangyuanQty(t) {
+            if (!t) return 0;
+            // 優先讀取後台新版 quantity 欄位；若無則相容舊版 weight 欄位
+            const raw = (t.quantity !== undefined && t.quantity !== null) ? t.quantity : t.weight;
+            return Math.max(0, Math.floor(Number(raw) || 0));
         }
 
         function getActiveTangyuanList() {
@@ -1325,18 +1357,23 @@
             bowlBody.style.setProperty("--soup-color", tangyuanSettings.soupColor || "#5c1a1b");
 
             const list = getActiveTangyuanList();
+            const availableList = list.filter(t => getTangyuanQty(t) > 0);
             const count = Math.max(6, Math.min(24, Number(tangyuanSettings.count) || 14));
             const items = [];
-            for (let i = 0; i < count; i++) {
-                const t = list[i % list.length];
-                const left = 8 + ((i * 19) % 74);
-                const top = 26 + ((i * 27) % 52);
-                const delay = (i * 0.23) % 2.4;
-                const imgSrc = t.image || "";
-                const inner = imgSrc
-                    ? `<img src="${imgSrc}" alt="${t.name}">`
-                    : `<span class="text-xl">${t.isDefaultConsolation ? "⚪" : "🍡"}</span>`;
-                items.push(`<div class="tangyuan-item" style="left:${left}%;top:${top}%;animation-delay:${delay}s;" title="${t.name}">${inner}</div>`);
+            if (availableList.length > 0) {
+                for (let i = 0; i < Math.min(count, Math.max(availableList.length, count)); i++) {
+                    const t = availableList[i % availableList.length];
+                    const left = 8 + ((i * 19) % 74);
+                    const top = 26 + ((i * 27) % 52);
+                    const delay = (i * 0.23) % 2.4;
+                    const imgSrc = localOverrideImage || t.image || "";
+                    const inner = imgSrc
+                        ? `<img src="${imgSrc}" alt="${t.name}">`
+                        : `<span class="text-xl">${t.isDefaultConsolation ? "⚪" : "🍡"}</span>`;
+                    items.push(`<div class="tangyuan-item" style="left:${left}%;top:${top}%;animation-delay:${delay}s;" title="${t.name}">${inner}</div>`);
+                }
+            } else {
+                items.push(`<div class="w-full text-center text-amber-100/90 font-bold text-xs absolute top-1/2 -translate-y-1/2">湯圓已全部撈完囉！</div>`);
             }
             layer.innerHTML = items.join("");
 
@@ -1344,17 +1381,19 @@
             if (legend) {
                 const prizesObj = lastPrizes || {};
                 legend.innerHTML = list.map(t => {
-                    const imgSrc = t.image || "";
+                    const qty = getTangyuanQty(t);
+                    const imgSrc = localOverrideImage || t.image || "";
                     const thumb = imgSrc
                         ? `<img src="${imgSrc}" class="w-10 h-10 rounded-xl object-cover border border-amber-200 flex-shrink-0">`
                         : `<div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-lg flex-shrink-0">${t.isDefaultConsolation ? "⚪" : "🍡"}</div>`;
                     const prizeObj = t.prizeId ? prizesObj[t.prizeId] : null;
                     const prizeLabel = prizeObj ? prizeObj.name : (tangyuanSettings.defaultConsolationText || "銘謝惠顧");
-                    return `<div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-amber-50/80 border border-amber-200">
+                    return `<div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-amber-50/80 border border-amber-200 ${qty <= 0 ? 'opacity-50' : ''}">
                         <div class="flex items-center gap-2.5 min-w-0">
                             ${thumb}
                             <div class="min-w-0 text-left">
                                 <div class="font-black text-sm text-rose-950 truncate">${t.name}</div>
+                                <div class="text-[11px] ${qty > 0 ? 'text-amber-800' : 'text-rose-600 font-bold'}">剩餘：${qty} 顆${t.isDefaultConsolation ? " · 普通湯圓" : ""}</div>
                             </div>
                         </div>
                         <span class="px-2.5 py-1 rounded-full bg-white text-rose-700 font-bold text-xs border border-amber-200 flex-shrink-0">${prizeLabel}</span>
@@ -1363,15 +1402,16 @@
             }
         }
 
-        function pickWeightedTangyuan(list) {
-            const total = list.reduce((sum, item) => sum + Math.max(0, Number(item.weight) || 0), 0);
-            if (total <= 0) return list[0];
+        function pickTangyuanByQuantity(list) {
+            const available = list.filter(item => getTangyuanQty(item) > 0);
+            if (!available.length) return null;
+            const total = available.reduce((sum, item) => sum + getTangyuanQty(item), 0);
             let r = Math.random() * total;
-            for (const item of list) {
-                r -= Math.max(0, Number(item.weight) || 0);
+            for (const item of available) {
+                r -= getTangyuanQty(item);
                 if (r <= 0) return item;
             }
-            return list[list.length - 1];
+            return available[available.length - 1];
         }
 
         window.startScoop = async function() {
@@ -1395,95 +1435,192 @@
             const btn = document.getElementById("scoopBtn");
             if (btn) btn.disabled = true;
 
-            const list = getActiveTangyuanList();
-            const chosen = pickWeightedTangyuan(list);
-
-            const spoon = document.getElementById("spoonRig");
-            const scoopedImg = document.getElementById("scoopedImg");
-            const scoopedEmoji = document.getElementById("scoopedEmoji");
-            const imgSrc = chosen.image || "";
-            if (imgSrc) {
-                scoopedImg.src = imgSrc;
-                scoopedImg.classList.remove("hidden");
-                scoopedEmoji.classList.add("hidden");
-            } else {
-                scoopedImg.classList.add("hidden");
-                scoopedEmoji.textContent = chosen.isDefaultConsolation ? "⚪" : "🍡";
-                scoopedEmoji.classList.remove("hidden");
-            }
-
-            if (currentSounds.tangyuanScoop) playAudioUrl(currentSounds.tangyuanScoop);
-            else playCrankSound();
-
-            spoon.classList.remove("lifting");
-            spoon.classList.add("scooping");
-
-            await new Promise(r => setTimeout(r, 700));
-            spoon.classList.remove("scooping");
-            spoon.classList.add("lifting");
-
-            await new Promise(r => setTimeout(r, 650));
-
-            let prizeName = tangyuanSettings.defaultConsolationText || "銘謝惠顧";
-            let prizeId = chosen.prizeId || "";
-            let pointsEarned = 0;
-
-            if (!chosen.isDefaultConsolation && prizeId && lastPrizes?.[prizeId]) {
-                const p = lastPrizes[prizeId];
-                if ((Number(p.quantity) || 0) > 0) {
-                    prizeName = p.name || prizeId;
-                    if (!isAdminMode) {
-                        await runTransaction(ref(db, `prizes/${prizeId}/quantity`), cur => Math.max(0, (Number(cur) || 0) - 1));
+            try {
+                // 使用最新 Firebase tangyuanTypes 資料，避免本地快取過舊導致重複抽中
+                let liveTangyuanTypes = tangyuanTypes;
+                try {
+                    const snap = await get(ref(db, "tangyuanTypes"));
+                    if (snap.exists()) {
+                        liveTangyuanTypes = snap.val() || {};
+                        tangyuanTypes = liveTangyuanTypes;
                     }
-                    const minP = Number(p.minPoints) || 0;
-                    const maxP = Number(p.maxPoints) || 0;
-                    if (maxP > 0 && maxP >= minP) {
-                        pointsEarned = Math.floor(Math.random() * (maxP - minP + 1)) + minP;
-                        if (!isAdminMode) {
-                            await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (Number(cur) || 0) + pointsEarned);
-                            await push(ref(db, "pendingPoints"), {
-                                playerName: currentPlayerName,
-                                points: pointsEarned,
-                                prizeName: `${prizeName}（撈湯圓）`,
-                                timestamp: Date.now(),
-                                status: "approved",
-                                processedAt: Date.now()
-                            });
+                } catch (e) {}
+
+                const hasDbTypes = liveTangyuanTypes && Object.keys(liveTangyuanTypes).length > 0;
+                let list = hasDbTypes
+                    ? Object.entries(liveTangyuanTypes).map(([id, v]) => ({ id, ...v }))
+                    : getActiveTangyuanList();
+
+                let chosen = null;
+
+                // 非管理員模式：以 runTransaction 原子扣除湯圓數量，防止併發搶同一顆
+                if (!isAdminMode && hasDbTypes) {
+                    const maxRetries = 6;
+                    for (let attempt = 0; attempt < maxRetries; attempt++) {
+                        const candidate = pickTangyuanByQuantity(list);
+                        if (!candidate) break;
+
+                        const tx = await runTransaction(ref(db, `tangyuanTypes/${candidate.id}/quantity`), (cur) => {
+                            const curQty = Math.floor(Number(cur) || 0);
+                            if (curQty <= 0) return; // 中止交易，已被其他人撈走
+                            return curQty - 1;
+                        });
+
+                        if (tx.committed) {
+                            chosen = candidate;
+                            break;
+                        } else {
+                            // 此顆剛被別人撈走，將本地候選清單歸零後重抽
+                            list = list.map(item => item.id === candidate.id ? { ...item, quantity: 0 } : item);
                         }
                     }
-                    playWinSound();
                 } else {
-                    prizeName = `${p.name || prizeId}（已兌罄，改為${tangyuanSettings.defaultConsolationText || "銘謝惠顧"}）`;
+                    chosen = pickTangyuanByQuantity(list);
                 }
-            }
 
-            if (!isAdminMode) {
-                await runTransaction(ref(db, `playedUsers/${currentPlayerName}/drawCount`), cur => (Number(cur) || 0) + 1);
-                await push(ref(db, `drawRecords/${currentPlayerName}`), {
-                    playerName: currentPlayerName,
-                    group: honorUnlockedGroup || unlockedGroup || "",
-                    type: "tangyuan",
-                    won: prizeName,
-                    code: `湯圓：${chosen.name}${pointsEarned > 0 ? ` (+${pointsEarned}點)` : ""}`,
-                    time: Date.now(),
-                    showOnBoard: !chosen.isDefaultConsolation
-                });
-                updateDrawCountDisplay();
-            }
+                if (!chosen) {
+                    showNotice("😢", "湯圓已撈完", "碗裡的湯圓都已經被大家撈完囉！");
+                    renderBowlTangyuan();
+                    isScooping = false;
+                    if (btn) btn.disabled = false;
+                    return;
+                }
 
-            const banner = document.getElementById("resultBanner");
-            const thumb = document.getElementById("resultThumb");
-            if (thumb) thumb.innerHTML = imgSrc ? `<img src="${imgSrc}" class="w-full h-full object-cover">` : (chosen.isDefaultConsolation ? "⚪" : "🍡");
-            document.getElementById("resultTangyuanName").textContent = `撈到：${chosen.name}`;
-            document.getElementById("resultPrizeName").textContent = prizeName;
-            document.getElementById("resultExtra").textContent = pointsEarned > 0 ? `額外獲得 ${pointsEarned} 點數！` : "感謝參與冬至撈湯圓！";
-            banner.classList.remove("hidden");
+                const spoon = document.getElementById("spoonRig");
+                const scoopedImg = document.getElementById("scoopedImg");
+                const scoopedEmoji = document.getElementById("scoopedEmoji");
+                const imgSrc = localOverrideImage || chosen.image || "";
+                if (imgSrc) {
+                    scoopedImg.src = imgSrc;
+                    scoopedImg.classList.remove("hidden");
+                    scoopedEmoji.classList.add("hidden");
+                } else {
+                    scoopedImg.classList.add("hidden");
+                    scoopedEmoji.textContent = chosen.isDefaultConsolation ? "⚪" : "🍡";
+                    scoopedEmoji.classList.remove("hidden");
+                }
 
-            setTimeout(() => {
+                if (currentSounds.tangyuanScoop) playAudioUrl(currentSounds.tangyuanScoop);
+                else playCrankSound();
+
                 spoon.classList.remove("lifting");
+                spoon.classList.add("scooping");
+
+                await new Promise(r => setTimeout(r, 700));
+                spoon.classList.remove("scooping");
+                spoon.classList.add("lifting");
+
+                await new Promise(r => setTimeout(r, 650));
+
+                let prizeName = tangyuanSettings.defaultConsolationText || "銘謝惠顧";
+                let prizeId = chosen.prizeId || "";
+                let pointsEarned = 0;
+
+                if (!chosen.isDefaultConsolation && prizeId && lastPrizes?.[prizeId]) {
+                    const p = lastPrizes[prizeId];
+                    let gotPrize = false;
+                    if (isAdminMode) {
+                        gotPrize = (Number(p.quantity) || 0) > 0;
+                    } else {
+                        const prizeTx = await runTransaction(ref(db, `prizes/${prizeId}/quantity`), (cur) => {
+                            const q = Number(cur) || 0;
+                            if (q <= 0) return;
+                            return q - 1;
+                        });
+                        gotPrize = prizeTx.committed;
+                    }
+
+                    if (gotPrize) {
+                        prizeName = p.name || prizeId;
+                        const minP = Number(p.minPoints) || 0;
+                        const maxP = Number(p.maxPoints) || 0;
+                        if (maxP > 0 && maxP >= minP) {
+                            pointsEarned = Math.floor(Math.random() * (maxP - minP + 1)) + minP;
+                            if (!isAdminMode) {
+                                await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (Number(cur) || 0) + pointsEarned);
+                                await push(ref(db, "pendingPoints"), {
+                                    playerName: currentPlayerName,
+                                    points: pointsEarned,
+                                    prizeName: `${prizeName}（撈湯圓）`,
+                                    timestamp: Date.now(),
+                                    status: "approved",
+                                    processedAt: Date.now()
+                                });
+                            }
+                        }
+                        playWinSound();
+                    } else {
+                        prizeName = `${p.name || prizeId}（已兌罄，改為${tangyuanSettings.defaultConsolationText || "銘謝惠顧"}）`;
+                    }
+                }
+
+                if (!isAdminMode) {
+                    await runTransaction(ref(db, `playedUsers/${currentPlayerName}/drawCount`), cur => (Number(cur) || 0) + 1);
+                    await push(ref(db, `drawRecords/${currentPlayerName}`), {
+                        playerName: currentPlayerName,
+                        group: honorUnlockedGroup || unlockedGroup || "",
+                        type: "tangyuan",
+                        won: prizeName,
+                        code: `湯圓：${chosen.name}${pointsEarned > 0 ? ` (+${pointsEarned}點)` : ""}`,
+                        time: Date.now(),
+                        showOnBoard: !chosen.isDefaultConsolation
+                    });
+                    updateDrawCountDisplay();
+                }
+
+                const banner = document.getElementById("resultBanner");
+                const thumb = document.getElementById("resultThumb");
+                if (thumb) thumb.innerHTML = imgSrc ? `<img src="${imgSrc}" class="w-full h-full object-cover">` : (chosen.isDefaultConsolation ? "⚪" : "🍡");
+                document.getElementById("resultTangyuanName").textContent = `撈到：${chosen.name}`;
+                document.getElementById("resultPrizeName").textContent = prizeName;
+                document.getElementById("resultExtra").textContent = pointsEarned > 0 ? `額外獲得 ${pointsEarned} 點數！` : "感謝參與冬至撈湯圓！";
+                banner.classList.remove("hidden");
+
+                setTimeout(() => {
+                    spoon.classList.remove("lifting");
+                    isScooping = false;
+                    if (btn) btn.disabled = false;
+                }, 1300);
+            } catch (e) {
+                console.error("撈湯圓錯誤:", e);
+                showNotice("❌", "撈湯圓失敗", e.message || "發生未知錯誤，請稍後再試");
                 isScooping = false;
                 if (btn) btn.disabled = false;
-            }, 1300);
+            }
+        };
+
+        window.openCustomUploadModal = function() {
+            document.getElementById("uploadModal").classList.remove("hidden");
+        };
+        window.closeCustomUploadModal = function() {
+            document.getElementById("uploadModal").classList.add("hidden");
+        };
+        window.triggerUserCloudinaryUpload = function() {
+            if (typeof cloudinary === "undefined") {
+                showNotice("⚠️", "元件載入中", "上傳元件尚未載入完成，請稍後再試或直接貼上圖片網址。");
+                return;
+            }
+            const widget = cloudinary.createUploadWidget({
+                cloudName: CLOUDINARY_CLOUD_NAME,
+                uploadPreset: CLOUDINARY_UPLOAD_PRESET,
+                sources: ["local", "url", "camera"],
+                multiple: false,
+                clientAllowedFormats: ["jpg", "jpeg", "png", "gif", "webp"],
+                theme: "purple"
+            }, (error, result) => {
+                if (!error && result && result.event === "success") {
+                    document.getElementById("customUploadUrlInput").value = result.info.secure_url;
+                    localOverrideImage = result.info.secure_url;
+                    renderBowlTangyuan();
+                    showNotice("✅", "上傳成功", "湯圓圖片已上傳並套用至碗面預覽！");
+                }
+            });
+            widget.open();
+        };
+        window.applyLocalCustomTangyuanImage = function() {
+            localOverrideImage = document.getElementById("customUploadUrlInput").value.trim();
+            renderBowlTangyuan();
+            closeCustomUploadModal();
         };
 
         window.openConfirmModal = function() {
