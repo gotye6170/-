@@ -1255,7 +1255,7 @@
                     if (!rec || rec.type === "bowling") return;
                     if (rec.group && honorUnlockedGroup && rec.group !== honorUnlockedGroup) return;
                     if (rec.showOnBoard === false) return;
-                    if (!rec.won || String(rec.won).includes("銘謝惠顧")) return;
+                    if (!rec.won) return;
                     list.push({ id: recId, playerName, won: rec.won, type: rec.type || "gacha", time: rec.time || 0 });
                 });
             });
