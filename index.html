@@ -203,14 +203,14 @@
         }
         @media (min-width: 1024px) { .gacha-title { font-size: 3rem; } .gacha-machine { transform: scale(1); margin: 32px auto 32px auto; } }
         .rank-medal {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 26px; height: 26px; border-radius: 50%;
-    font-weight: 900; font-size: 13px; color: white;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.25);
-}
-.rank-1 { background: linear-gradient(135deg, #ffd700, #f59e0b); border: 2px solid #fff; }
-.rank-2 { background: linear-gradient(135deg, #e5e7eb, #9ca3af); border: 2px solid #fff; }
-.rank-3 { background: linear-gradient(135deg, #fdba74, #ea580c); border: 2px solid #fff; }
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 26px; height: 26px; border-radius: 50%;
+            font-weight: 900; font-size: 13px; color: white;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.25);
+        }
+        .rank-1 { background: linear-gradient(135deg, #ffd700, #f59e0b); border: 2px solid #fff; }
+        .rank-2 { background: linear-gradient(135deg, #e5e7eb, #9ca3af); border: 2px solid #fff; }
+        .rank-3 { background: linear-gradient(135deg, #fdba74, #ea580c); border: 2px solid #fff; }
     </style>
 </head>
 
@@ -238,7 +238,7 @@
                 <div>
                     <label class="block text-xs font-bold text-gray-500 mb-1.5 ml-1">🔑 請輸入群組密語解鎖名單</label>
                     <div class="secret-pass-row flex gap-2">
-                        <input type="text" id="secretPass" placeholder="請輸入密語..." class="flex-grow bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400 transition-all text-center">
+                        <input type="text" id="secretPass" placeholder="請輸入密語..." class="flex-grow bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400 transition-all text-center" onkeydown="if(event.key==='Enter') verifyGroupPass()">
                         <button onclick="verifyGroupPass()" class="bg-gray-800 text-white text-sm font-bold px-5 py-3 rounded-xl hover:bg-gray-700 active:scale-95 transition-all flex-shrink-0">解鎖</button>
                     </div>
                 </div>
@@ -408,32 +408,137 @@
         let currentAuthUid = null;
         let dbListenersStarted = false;
 
+        let globalSettings = {};
+        let globalGroupSettings = {};
+        let groupPassMap = {};      // { "密語": "群組名" }
+        let groupMembersMap = {};   // { "群組名": ["成員1", ...] }
+        let allPlayerNames = [];    // 所有成員的扁平陣列
+
+        let currentPlayerName = "";
+        let isAdminMode = false;
+        let currentPrizeUrl = "";
+        let currentGameMode = "bowling";
+        let currentMode = null;
+        let isPointsAreaOpen = false;
+        let globalPlayedUsers = {};
+        let lastPrizes = null;
+        let lastDrawRecords = null;
+        let lastBowlingScores = null;
+        let globalPointUsers = {};
+        let globalShopItems = {};
+        let globalPendingPoints = {};
+        let globalRedeemRequests = {};
+        let globalDisabledPlayers = {};
+        let globalDrawLimits = {};
+        let globalBowlingLimits = {};
+        let defaultMaxDraws = 1;
+        let defaultMaxBowlingGames = 0;
+        let unlockedGroup = null;
+        let honorUnlockedGroup = null;
+        let currentSounds = {};
+        let slotSymbols = {};
+        let isSlotSpinning = false;
+
+        let pachinkoEngine = null, pachinkoRender = null, pachinkoBall = null;
+        let pachinkoBins = [], pachinkoBallDropped = false;
+        let pachinkoRenderLoopId = null, pachinkoPhysicsLoopId = null, pachinkoCheckIntervalId = null;
+        let pachinkoWidth = 328, pachinkoHeight = 476, pachinkoRenderHeight = 476;
+        let pachinkoBallRestX = 0, pachinkoBallRestY = 0, pachinkoRailLeftX = 0, pachinkoBallRadius = 8.5;
+        let pachinkoBinLayout = null;
+        let pachinkoHamsterPrizeId = "";
+        let pachinkoHamsterImageUrl = "";
+        let pachinkoHamsterImgObj = null;
+        let hamsterBody = null;
+        let hamsterLastHitTime = 0;
+        let portals = [];
+        let portalCooldownUntil = 0;
+        let portalFlashes = [];
+        let pegs = [];
+        let windmills = [];
+        let springInfo = { x: 0, topY: 0, bottomY: 0, leverY: 0 };
+        let arcCx = 0, arcCy = 0, arcR = 0, leftWallX = 0, leftWallTop = 0, leftWallBottom = 0, railRight = 0, railTop = 0, railBottom = 0;
+
+        let bowlingConfig = {
+            targetScore: 50,
+            maxFrames: 4,
+            ballsPerFrame: 1,
+            pinCount: 10,
+            ballImageUrl: "",
+            pinImageUrl: "",
+            mouseImageUrl: "",
+            mice: [
+                { y: 0.62, speed: 1.0, direction: 1 },
+                { y: 0.45, speed: 1.2, direction: -1 }
+            ]
+        };
+        let bowlingBallImgObj = null, bowlingPinImgObj = null, bowlingMouseImgObj = null;
+        let bowlingFrame = 1;
+        let bowlingBallInFrame = 1;
+        let bowlingTotalScore = 0;
+        let bowlingFrameKnocked = 0;
+        let bowlingSessionId = "";
+        let bowlingSessionSaved = false;
+        let lastSavedBowlingScore = -1;
+        let lastSavedBowlingPartial = null;
+        let bowlingAnimId = null;
+        let bowlingCanvas = null, bowlingCtx = null;
+        let bowlingWidth = 420, bowlingHeight = 560;
+        let bowlingLaneLeft = 0, bowlingLaneRight = 0, bowlingLaneTop = 0, bowlingLaneBottom = 0;
+        let bowlingPitTop = 0, bowlingPitBottom = 0, bowlingGutterW = 0;
+        let bowlingPins = [];
+        let bowlingMice = [];
+        let bowlingBallState = {
+            x: 0, y: 0, vx: 0, vy: 0, r: 14, spin: 0, active: false,
+            aimPhase: "position", isDragging: false,
+            dragStartX: 0, dragStartY: 0, dragCurX: 0, dragCurY: 0
+        };
+        let bowlingSettleTimer = null;
+        let pendingWalletAction = null;
+        let noticeCallback = null;
+
+        function rebuildGroupMaps() {
+            groupPassMap = {};
+            groupMembersMap = {};
+            const namesSet = new Set();
+            Object.entries(globalGroupSettings || {}).forEach(([name, g]) => {
+                if (!g || typeof g !== "object") return;
+                const passKey = String(g.password ?? "").trim();
+                if (passKey) groupPassMap[passKey] = name;
+                let membersList = [];
+                if (Array.isArray(g.members)) {
+                    membersList = g.members.filter(Boolean);
+                } else if (g.members && typeof g.members === "object") {
+                    membersList = Object.values(g.members).filter(Boolean);
+                }
+                groupMembersMap[name] = membersList;
+                membersList.forEach(m => namesSet.add(String(m).trim()));
+            });
+            allPlayerNames = Array.from(namesSet).filter(Boolean);
+        }
+
         function startAppListeners() {
             if (dbListenersStarted) return;
             dbListenersStarted = true;
 
-onValue(ref(db, "groupSettings"), (snap) => {
-    globalGroupSettings = snap.val() || {};
-    rebuildGroupMaps();
-    updatePlayerSelect();
-    renderPrizeBoard(lastPrizes);
-    renderHonorBoard(lastDrawRecords);
-    renderBowlingScoreBoard(lastBowlingScores);
-});
-            
             onValue(ref(db, "settings/closed"), (snap) => {
                 const overlay = document.getElementById("closedOverlay");
                 if (overlay) overlay.style.display = (snap.val() === true) ? "flex" : "none";
-            });
+            }, (err) => console.error("讀取 closed 失敗:", err));
 
             onValue(ref(db, "groupSettings"), (snap) => {
-    globalGroupSettings = snap.val() || {};
-    rebuildGroupMaps();
-    updatePlayerSelect();
-    renderPrizeBoard(lastPrizes);
-    renderHonorBoard(lastDrawRecords);
-    renderBowlingScoreBoard(lastBowlingScores);
-});
+                globalGroupSettings = snap.val() || {};
+                rebuildGroupMaps();
+                updatePlayerSelect();
+                renderPrizeBoard(lastPrizes);
+                renderHonorBoard(lastDrawRecords);
+                renderBowlingScoreBoard(lastBowlingScores);
+            }, (err) => {
+                console.error("讀取 groupSettings 失敗:", err);
+                const sel = document.getElementById("playerName");
+                if (sel && unlockedGroup) {
+                    sel.innerHTML = '<option value="" disabled selected>⚠️ 群組讀取失敗（請檢查 Firebase 權限）</option>';
+                }
+            });
 
             onValue(ref(db, "prizes"), (snap) => {
                 lastPrizes = snap.val() || {};
@@ -495,22 +600,18 @@ onValue(ref(db, "groupSettings"), (snap) => {
             });
 
             onValue(ref(db, "bowlingLimits"), (snap) => {
-    globalBowlingLimits = snap.val() || {};
-});
+                globalBowlingLimits = snap.val() || {};
+            });
 
-onValue(ref(db, "settings/global"), (snap) => {
-    const g = snap.val() || {};
-    currentGameMode = g.gameMode || "bowling";
-    defaultMaxDraws = Number(g.maxDraws) || 1;
-    defaultMaxBowlingGames = Number(g.maxBowlingGames) || 0;
-    
-    // 關鍵修改：無論是否已選擇玩家，都強制更新按鈕可見性
-    updateChoiceButtonsVisibility();
-    
-    if (currentPlayerName) {
-        updateDrawCountDisplay();
-    }
-});
+            onValue(ref(db, "settings/global"), (snap) => {
+                const g = snap.val() || {};
+                globalSettings = g;
+                currentGameMode = g.gameMode || "bowling";
+                defaultMaxDraws = Number(g.maxDraws) || 1;
+                defaultMaxBowlingGames = Number(g.maxBowlingGames) || 0;
+                updateChoiceButtonsVisibility();
+                if (currentPlayerName) updateDrawCountDisplay();
+            });
 
             onValue(ref(db, "settings/sounds"), (snap) => {
                 currentSounds = snap.val() || {};
@@ -550,43 +651,32 @@ onValue(ref(db, "settings/global"), (snap) => {
             });
 
             onValue(ref(db, "settings/bowling"), (snap) => {
-    const b = snap.val() || {};
-    
-    // 1. 記錄舊的倉鼠設定，用來比對是否有變化
-    const oldMiceStr = JSON.stringify(bowlingConfig.mice);
-    
-    // 2. 更新 bowlingConfig
-    bowlingConfig = {
-        targetScore: Number(b.targetScore) > 0 ? Number(b.targetScore) : 50,
-        maxFrames: Number(b.maxFrames) > 0 ? Math.min(10, Number(b.maxFrames)) : 4,
-        ballsPerFrame: 1,
-        pinCount: Number(b.pinCount) > 0 ? Math.min(100, Number(b.pinCount)) : 10,
-        ballImageUrl: b.ballImageUrl || "",
-        pinImageUrl: b.pinImageUrl || "",
-        mouseImageUrl: b.mouseImageUrl || "",
-        mice: Array.isArray(b.mice) && b.mice.length > 0 ? b.mice : [
-            { y: 0.62, speed: 1.0, direction: 1 },
-            { y: 0.45, speed: 1.2, direction: -1 }
-        ]
-    };
-    
-    const newMiceStr = JSON.stringify(bowlingConfig.mice);
-    const miceChanged = oldMiceStr !== newMiceStr;
-
-    // 3. 更新標題和圖片
-    const titleEl = document.querySelector(".bowling-title");
-    if (titleEl) titleEl.textContent = b.title || "🎳 呆呆保齡球";
-    loadBowlingImages();
-    
-    // 4. 核心優化：如果正在玩，且倉鼠設定有變，只更新倉鼠，不重置遊戲！
-    if (currentMode === "bowling" && currentPlayerName) {
-        if (miceChanged) {
-            setupBowlingMice(); // 即時更新倉鼠位置與速度，畫面會自動跟著變
-        }
-    } else {
-        updateBowlingUI();
-    }
-});
+                const b = snap.val() || {};
+                const oldMiceStr = JSON.stringify(bowlingConfig.mice);
+                bowlingConfig = {
+                    targetScore: Number(b.targetScore) > 0 ? Number(b.targetScore) : 50,
+                    maxFrames: Number(b.maxFrames) > 0 ? Math.min(10, Number(b.maxFrames)) : 4,
+                    ballsPerFrame: 1,
+                    pinCount: Number(b.pinCount) > 0 ? Math.min(100, Number(b.pinCount)) : 10,
+                    ballImageUrl: b.ballImageUrl || "",
+                    pinImageUrl: b.pinImageUrl || "",
+                    mouseImageUrl: b.mouseImageUrl || "",
+                    mice: Array.isArray(b.mice) && b.mice.length > 0 ? b.mice : [
+                        { y: 0.62, speed: 1.0, direction: 1 },
+                        { y: 0.45, speed: 1.2, direction: -1 }
+                    ]
+                };
+                const newMiceStr = JSON.stringify(bowlingConfig.mice);
+                const miceChanged = oldMiceStr !== newMiceStr;
+                const titleEl = document.querySelector(".bowling-title");
+                if (titleEl) titleEl.textContent = b.title || "🎳 呆呆保齡球";
+                loadBowlingImages();
+                if (currentMode === "bowling" && currentPlayerName) {
+                    if (miceChanged) setupBowlingMice();
+                } else {
+                    updateBowlingUI();
+                }
+            });
         }
 
         onAuthStateChanged(auth, (user) => {
@@ -601,149 +691,24 @@ onValue(ref(db, "settings/global"), (snap) => {
             }
         });
 
-let globalGroupSettings = {};
-let groupPassMap = {};      // { "密語": "群組名" }
-let groupMembersMap = {};   // { "群組名": ["成員1", ...] }
-let allPlayerNames = [];    // 所有成員的扁平陣列
-
-function rebuildGroupMaps() {
-    groupPassMap = {};
-    groupMembersMap = {};
-    const namesSet = new Set();
-    Object.entries(globalGroupSettings).forEach(([name, g]) => {
-        if (!g) return;
-        if (g.password) groupPassMap[g.password] = name;
-        if (Array.isArray(g.members)) {
-            groupMembersMap[name] = g.members;
-            g.members.forEach(m => namesSet.add(m));
-        }
-    });
-    allPlayerNames = Array.from(namesSet);
-}
-    
-        let globalSettings = {};
-        let currentPlayerName = "";
-        let isAdminMode = false;
-        let currentPrizeUrl = "";
-        let currentGameMode = "bowling";
-        let currentMode = null;
-        let isPointsAreaOpen = false;
-        let globalPlayedUsers = {};
-        let lastPrizes = null;
-        let lastDrawRecords = null;
-        let lastBowlingScores = null;
-        let globalPointUsers = {};
-        let globalShopItems = {};
-        let globalPendingPoints = {};
-        let globalRedeemRequests = {};
-        let globalDisabledPlayers = {};
-        let globalDrawLimits = {};
-        let globalBowlingLimits = {};
-        let defaultMaxDraws = 1;
-        let defaultMaxBowlingGames = 0;
-        let unlockedGroup = null;
-        let honorUnlockedGroup = null;
-        let currentSounds = {};
-        let slotSymbols = {};
-        let isSlotSpinning = false;
-
-        let pachinkoEngine = null, pachinkoRender = null, pachinkoBall = null;
-        let pachinkoBins = [], pachinkoBallDropped = false;
-        let pachinkoRenderLoopId = null, pachinkoPhysicsLoopId = null, pachinkoCheckIntervalId = null;
-        let pachinkoWidth = 328, pachinkoHeight = 476, pachinkoRenderHeight = 476;
-        let pachinkoBallRestX = 0, pachinkoBallRestY = 0, pachinkoRailLeftX = 0, pachinkoBallRadius = 8.5;
-        let pachinkoBinLayout = null;
-        let pachinkoHamsterPrizeId = "";
-        let pachinkoHamsterImageUrl = "";
-        let pachinkoHamsterImgObj = null;
-        let hamsterBody = null;
-        let hamsterTarget = { x: 0, y: 0 };
-        let hamsterLastHitTime = 0;
-        let portals = [];
-        let portalCooldownUntil = 0;
-        let portalFlashes = [];
-        let pegs = [];
-        let windmills = [];
-        let springInfo = { x: 0, topY: 0, bottomY: 0, leverY: 0 };
-        let arcCx = 0, arcCy = 0, arcR = 0, leftWallX = 0, leftWallTop = 0, leftWallBottom = 0, railRight = 0, railTop = 0, railBottom = 0;
-
-        let bowlingConfig = {
-            targetScore: 50,
-            maxFrames: 4,
-            ballsPerFrame: 1,
-            pinCount: 10,
-            ballImageUrl: "",
-            pinImageUrl: "",
-            mouseImageUrl: "",
-            mice: [
-                { y: 0.62, speed: 1.0, direction: 1 },
-                { y: 0.45, speed: 1.2, direction: -1 }
-            ]
-        };
-        let bowlingBallImgObj = null, bowlingPinImgObj = null, bowlingMouseImgObj = null;
-        let bowlingFrame = 1;
-        let bowlingBallInFrame = 1;
-        let bowlingTotalScore = 0;
-        let bowlingFrameKnocked = 0;
-        let bowlingSessionId = "";
-        let bowlingSessionSaved = false;
-        let lastSavedBowlingScore = -1;
-        let lastSavedBowlingPartial = null;
-        let bowlingAnimId = null;
-        let bowlingCanvas = null, bowlingCtx = null;
-        let bowlingWidth = 420, bowlingHeight = 560;
-        let bowlingLaneLeft = 0, bowlingLaneRight = 0, bowlingLaneTop = 0, bowlingLaneBottom = 0;
-        let bowlingPitTop = 0, bowlingPitBottom = 0, bowlingGutterW = 0;
-        let bowlingPins = [];
-        let bowlingMice = [];
-        let bowlingBallState = {
-            x: 0,
-            y: 0,
-            vx: 0,
-            vy: 0,
-            r: 14,
-            spin: 0,
-            active: false,
-            aimPhase: "position",
-            isDragging: false,
-            dragStartX: 0,
-            dragStartY: 0,
-            dragCurX: 0,
-            dragCurY: 0
-        };
-        let bowlingSettleTimer = null;
-
-        let pendingWalletAction = null;
-        let noticeCallback = null;
-
         function loadBowlingImages() {
             if (bowlingConfig.ballImageUrl) {
                 if (!bowlingBallImgObj) bowlingBallImgObj = new Image();
                 bowlingBallImgObj.src = bowlingConfig.ballImageUrl;
-            } else {
-                bowlingBallImgObj = null;
-            }
+            } else bowlingBallImgObj = null;
             if (bowlingConfig.pinImageUrl) {
                 if (!bowlingPinImgObj) bowlingPinImgObj = new Image();
                 bowlingPinImgObj.src = bowlingConfig.pinImageUrl;
-            } else {
-                bowlingPinImgObj = null;
-            }
+            } else bowlingPinImgObj = null;
             if (bowlingConfig.mouseImageUrl) {
                 if (!bowlingMouseImgObj) bowlingMouseImgObj = new Image();
                 bowlingMouseImgObj.src = bowlingConfig.mouseImageUrl;
-            } else {
-                bowlingMouseImgObj = null;
-            }
+            } else bowlingMouseImgObj = null;
         }
 
         function playAudioUrl(url) {
             if (!url) return false;
-            try {
-                const audio = new Audio(url);
-                audio.play().catch(() => {});
-                return true;
-            } catch (e) { return false; }
+            try { const audio = new Audio(url); audio.play().catch(() => {}); return true; } catch (e) { return false; }
         }
         function playCrankSound() { if (currentSounds.crank && playAudioUrl(currentSounds.crank)) return; }
         function playWinSound() { if (currentSounds.win && playAudioUrl(currentSounds.win)) return; }
@@ -752,21 +717,21 @@ function rebuildGroupMaps() {
         function playPegSound() { if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return; }
 
         let bowlingPinHitSoundCooldown = 0;
-function playBowlingLaunchSound() {
-    if (currentSounds.bowlingLaunch && playAudioUrl(currentSounds.bowlingLaunch)) return;
-    if (currentSounds.slot && playAudioUrl(currentSounds.slot)) return;
-}
-function playBowlingHitSound() {
-    if (currentSounds.bowlingHit && playAudioUrl(currentSounds.bowlingHit)) return;
-    if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return;
-}
-function playBowlingPinHitSound() {
-    const now = Date.now();
-    if (now - bowlingPinHitSoundCooldown < 120) return; // 防抖，避免每幀狂響
-    bowlingPinHitSoundCooldown = now;
-    if (currentSounds.bowlingPinHit && playAudioUrl(currentSounds.bowlingPinHit)) return;
-    if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return;
-}
+        function playBowlingLaunchSound() {
+            if (currentSounds.bowlingLaunch && playAudioUrl(currentSounds.bowlingLaunch)) return;
+            if (currentSounds.slot && playAudioUrl(currentSounds.slot)) return;
+        }
+        function playBowlingHitSound() {
+            if (currentSounds.bowlingHit && playAudioUrl(currentSounds.bowlingHit)) return;
+            if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return;
+        }
+        function playBowlingPinHitSound() {
+            const now = Date.now();
+            if (now - bowlingPinHitSoundCooldown < 120) return;
+            bowlingPinHitSoundCooldown = now;
+            if (currentSounds.bowlingPinHit && playAudioUrl(currentSounds.bowlingPinHit)) return;
+            if (currentSounds.peg && playAudioUrl(currentSounds.peg)) return;
+        }
 
         function showNotice(icon, title, message, onClose = null) {
             document.getElementById("customNoticeIcon").innerText = icon || "💬";
@@ -800,25 +765,24 @@ function playBowlingPinHitSound() {
         }
 
         function getMaxBowlingGamesForPlayer(name) {
-    if (name && globalBowlingLimits && globalBowlingLimits[name] !== undefined && globalBowlingLimits[name] !== null) {
-        const val = Number(globalBowlingLimits[name]);
-        if (!isNaN(val) && val >= 0) return val;
-    }
-    return defaultMaxBowlingGames;
-}
+            if (name && globalBowlingLimits && globalBowlingLimits[name] !== undefined && globalBowlingLimits[name] !== null) {
+                const val = Number(globalBowlingLimits[name]);
+                if (!isNaN(val) && val >= 0) return val;
+            }
+            return defaultMaxBowlingGames;
+        }
 
         function updatePlayerSelect() {
-    const select = document.getElementById("playerName");
-    if (!select) return;
-    if (!unlockedGroup) {
-        select.innerHTML = '<option value="" disabled selected>🔒 請先解鎖群組名單 🔒</option>';
-        select.value = "";
-        return;
-    }
-    // 如果 Firebase 還沒載入群組資料，顯示等待訊息
-    if (Object.keys(globalGroupSettings).length === 0) {
-        select.innerHTML = '<option value="" disabled selected>⏳ 載入群組資料中...</option>';
-        return;
+            const select = document.getElementById("playerName");
+            if (!select) return;
+            if (!unlockedGroup) {
+                select.innerHTML = '<option value="" disabled selected>🔒 請先解鎖群組名單 🔒</option>';
+                select.value = "";
+                return;
+            }
+            if (Object.keys(globalGroupSettings).length === 0) {
+                select.innerHTML = '<option value="" disabled selected>⏳ 載入群組資料中...</option>';
+                return;
             }
             const allowedNames = groupMembersMap[unlockedGroup] || [];
             const availableNames = allowedNames.filter(name => globalDisabledPlayers[name] !== true);
@@ -843,6 +807,10 @@ function playBowlingPinHitSound() {
                 showNotice("🔑", "請輸入密語", "請先輸入群組密語再點擊解鎖。");
                 return;
             }
+            if (Object.keys(groupPassMap).length === 0 && Object.keys(globalGroupSettings).length === 0) {
+                showNotice("⏳", "資料載入中", "正在連線讀取群組設定，請稍等 1～2 秒再試一次。");
+                return;
+            }
             const matchedGroup = groupPassMap[pass];
             if (!matchedGroup) {
                 showNotice("❌", "密語錯誤", "群組密語不正確，請重新輸入。");
@@ -854,7 +822,8 @@ function playBowlingPinHitSound() {
             renderPrizeBoard(lastPrizes);
             renderHonorBoard(lastDrawRecords);
             renderBowlingScoreBoard(lastBowlingScores);
-            showNotice("🔓", "解鎖成功", `已解鎖 ${matchedGroup} 名單，請選擇你的名字！`);
+            const names = groupMembersMap[matchedGroup] || [];
+            showNotice("🔓", "解鎖成功", `已解鎖 ${matchedGroup} 名單（共 ${names.length} 人），請選擇你的名字！`);
         };
 
         window.promptAdminMode = function() {
@@ -862,9 +831,7 @@ function playBowlingPinHitSound() {
             document.getElementById("adminTestPassError").innerText = "";
             document.getElementById("adminTestModal").style.display = "flex";
         };
-        window.closeAdminTestModal = function() {
-            document.getElementById("adminTestModal").style.display = "none";
-        };
+        window.closeAdminTestModal = function() { document.getElementById("adminTestModal").style.display = "none"; };
         window.submitAdminTestPass = async function() {
             const pass = document.getElementById("adminTestPassInput").value;
             const errEl = document.getElementById("adminTestPassError");
@@ -872,8 +839,8 @@ function playBowlingPinHitSound() {
             const hash = await sha256(pass);
             if (hash === "9e4a1a4e5b27172653b8333399a31e9a49c00201f322f3c42209896fc1a2b437" || pass === "0000") {
                 isAdminMode = true;
-                unlockedGroup = "皮皮";
-                honorUnlockedGroup = "皮皮";
+                unlockedGroup = Object.keys(groupMembersMap)[0] || "皮皮";
+                honorUnlockedGroup = unlockedGroup;
                 updatePlayerSelect();
                 renderPrizeBoard(lastPrizes);
                 renderHonorBoard(lastDrawRecords);
@@ -908,12 +875,6 @@ function playBowlingPinHitSound() {
             isPointsAreaOpen = false;
             updateChoiceButtonsVisibility();
             updateDrawCountDisplay();
-                // 新增：強制重新檢查遊戲模式設定
-    const g = (typeof globalSettings !== 'undefined') ? globalSettings : {};
-    if (g.gameMode) {
-        currentGameMode = g.gameMode;
-        updateChoiceButtonsVisibility();
-    }
         }
         window.handleNameChange = handleNameChange;
 
@@ -945,21 +906,19 @@ function playBowlingPinHitSound() {
         function cleanupBowling(saveIfActive = true) {
             if (bowlingAnimId) { cancelAnimationFrame(bowlingAnimId); bowlingAnimId = null; }
             if (bowlingSettleTimer) { clearTimeout(bowlingSettleTimer); bowlingSettleTimer = null; }
-            if (saveIfActive) {
-                commitBowlingScoreIfNeeded(true);
-            }
+            if (saveIfActive) commitBowlingScoreIfNeeded(true);
         }
 
         window.selectMode = function(mode) {
             if (!currentPlayerName) return;
             if (mode === "bowling") {
-    const bowlingCount = globalPlayedUsers[currentPlayerName]?.bowlingCount || 0;
-    const limit = getMaxBowlingGamesForPlayer(currentPlayerName);
-    if (limit > 0 && bowlingCount >= limit && !isAdminMode) {
-        showNotice("⚠️", "次數已用完", `你已用完保齡球遊玩次數（${bowlingCount}/${limit}）。`);
-        return;
-    }
-}
+                const bowlingCount = globalPlayedUsers[currentPlayerName]?.bowlingCount || 0;
+                const limit = getMaxBowlingGamesForPlayer(currentPlayerName);
+                if (limit > 0 && bowlingCount >= limit && !isAdminMode) {
+                    showNotice("⚠️", "次數已用完", `你已用完保齡球遊玩次數（${bowlingCount}/${limit}）。`);
+                    return;
+                }
+            }
             cleanupPachinko();
             cleanupBowling(true);
             currentMode = mode;
@@ -1109,12 +1068,11 @@ function playBowlingPinHitSound() {
             }
             container.innerHTML = rows.slice(0, 20).map((r, idx) => {
                 const timeStr = r.timestamp ? new Date(r.timestamp).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }) : "";
-let rankHtml = `<span class="text-xs font-black px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">#${idx + 1}</span>`;
-if (idx === 0) rankHtml = `<span class="rank-medal rank-1">1</span>`;
-else if (idx === 1) rankHtml = `<span class="rank-medal rank-2">2</span>`;
-else if (idx === 2) rankHtml = `<span class="rank-medal rank-3">3</span>`;
-
-return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w-0">${rankHtml}<span class="font-bold text-sm text-slate-800 truncate">${r.playerName}</span><span class="text-[11px] text-gray-400">${r.framesPlayed || 0}局</span></div><div class="flex items-center gap-2 flex-shrink-0"><span class="font-black text-base text-amber-600">${Number(r.totalScore) || 0} 分</span><span class="text-[11px] text-gray-400">${timeStr}</span></div></div>`;
+                let rankHtml = `<span class="text-xs font-black px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">#${idx + 1}</span>`;
+                if (idx === 0) rankHtml = `<span class="rank-medal rank-1">1</span>`;
+                else if (idx === 1) rankHtml = `<span class="rank-medal rank-2">2</span>`;
+                else if (idx === 2) rankHtml = `<span class="rank-medal rank-3">3</span>`;
+                return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w-0">${rankHtml}<span class="font-bold text-sm text-slate-800 truncate">${r.playerName}</span><span class="text-[11px] text-gray-400">${r.framesPlayed || 0}局</span></div><div class="flex items-center gap-2 flex-shrink-0"><span class="font-black text-base text-amber-600">${Number(r.totalScore) || 0} 分</span><span class="text-[11px] text-gray-400">${timeStr}</span></div></div>`;
             }).join("");
         }
 
@@ -1242,16 +1200,16 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
         }
 
         async function startSlot() {
-            if (!currentPlayerName) { alert("請先選擇名字"); return; }
+            if (!currentPlayerName) { showNotice("👤", "請先選擇名字", "請先選擇你的名字。"); return; }
             if (isSlotSpinning) return;
             isSlotSpinning = true;
             const lever = document.getElementById("slotLever"); if (lever) lever.style.pointerEvents = 'none';
             try {
-                if (!slotSymbols || Object.keys(slotSymbols).length < 2) { alert("拉霸機尚未設定足夠的符號，請聯繫管理員。"); isSlotSpinning = false; if (lever) lever.style.pointerEvents = 'auto'; return; }
+                if (!slotSymbols || Object.keys(slotSymbols).length < 2) { showNotice("⚠️", "尚未設定", "拉霸機尚未設定足夠的符號，請聯繫管理員。"); return; }
                 const playerData = globalPlayedUsers[currentPlayerName];
                 const drawCount = playerData?.drawCount || 0;
                 const limit = getMaxDrawsForPlayer(currentPlayerName);
-                if (!isAdminMode && drawCount >= limit) { alert("❌ 拉霸次數已用完"); isSlotSpinning = false; if (lever) lever.style.pointerEvents = 'auto'; return; }
+                if (!isAdminMode && drawCount >= limit) { showNotice("⚠️", "次數已用完", "拉霸次數已用完"); return; }
                 if (!isAdminMode) {
                     const playedRef = ref(db, `playedUsers/${currentPlayerName}`);
                     const result = await runTransaction(playedRef, (current) => {
@@ -1259,12 +1217,12 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                         if (current === null) return { drawCount: 1, lastDrawTime: Date.now() };
                         return { ...current, drawCount: (current.drawCount || 0) + 1, lastDrawTime: Date.now() };
                     });
-                    if (!result.committed) { alert("拉霸過於頻繁，請稍後再試。"); isSlotSpinning = false; if (lever) lever.style.pointerEvents = 'auto'; return; }
+                    if (!result.committed) { showNotice("⚠️", "請稍後", "拉霸過於頻繁，請稍後再試。"); return; }
                     globalPlayedUsers[currentPlayerName] = { ...(globalPlayedUsers[currentPlayerName] || {}), drawCount: (drawCount + 1), lastDrawTime: Date.now() };
                     updateDrawCountDisplay();
                 }
                 const reel1 = pickWeightedSymbol(); const reel2 = pickWeightedSymbol(); const reel3 = pickWeightedSymbol();
-                if (!reel1 || !reel2 || !reel3) { alert("拉霸機符號權重設定錯誤，請聯繫管理員。"); isSlotSpinning = false; if (lever) lever.style.pointerEvents = 'auto'; return; }
+                if (!reel1 || !reel2 || !reel3) { showNotice("⚠️", "設定錯誤", "拉霸機符號權重設定錯誤，請聯繫管理員。"); return; }
                 playSlotSound();
                 function prepareReel(strip, targetKey) {
                     const symbolKeys = Object.keys(slotSymbols); strip.innerHTML = '';
@@ -1273,16 +1231,16 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                         const key = symbolKeys[Math.floor(Math.random() * symbolKeys.length)];
                         const sym = slotSymbols[key] || {};
                         const div = document.createElement('div'); div.className = 'slot-reel-symbol';
-                        if (sym.image) { div.innerHTML = `<img src="${sym.image}" alt="${sym.name || key}">`; }
-                        else if (sym.emoji) { div.textContent = sym.emoji; }
-                        else { div.textContent = key; }
+                        if (sym.image) div.innerHTML = `<img src="${sym.image}" alt="${sym.name || key}">`;
+                        else if (sym.emoji) div.textContent = sym.emoji;
+                        else div.textContent = key;
                         strip.appendChild(div);
                     }
                     const sym = slotSymbols[targetKey] || {};
                     const div = document.createElement('div'); div.className = 'slot-reel-symbol';
-                    if (sym.image) { div.innerHTML = `<img src="${sym.image}" alt="${sym.name || targetKey}">`; }
-                    else if (sym.emoji) { div.textContent = sym.emoji; }
-                    else { div.textContent = targetKey; }
+                    if (sym.image) div.innerHTML = `<img src="${sym.image}" alt="${sym.name || targetKey}">`;
+                    else if (sym.emoji) div.textContent = sym.emoji;
+                    else div.textContent = targetKey;
                     strip.appendChild(div);
                     const symbolHeight = div.offsetHeight || 140;
                     return `translateY(-${(totalSymbols - 1) * symbolHeight}px)`;
@@ -1301,150 +1259,99 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                 const prizeId = symbolData.prizeId || reel1;
                 const prizeData = lastPrizes?.[prizeId];
                 if (isWin && prizeData) {
-                    try {
-                        const qRef = ref(db, `prizes/${prizeId}/quantity`);
-                        const tx = isAdminMode ? { committed: true } : await runTransaction(qRef, cur => (cur === null || cur <= 0) ? undefined : cur - 1);
-                        if (!tx.committed) { alert(`很抱歉，「${prizeData.name || prizeId}」已無庫存。`); }
-                        else {
-                            let code = "";
-                            try { const cs = await get(ref(db, `prizeCodes/${prizeId}`)); if (cs.exists()) { const cObj = cs.val(); const used = new Set(Object.values(globalPlayedUsers).map(u => u && u.code).filter(c => c)); const av = Object.values(cObj).filter(c => c && !used.has(c)); if (av.length) code = av[0]; } } catch (e) {}
-                            let awardedPoints = 0;
-                            const minP = Number(prizeData.minPoints); const maxP = Number(prizeData.maxPoints);
-                            if (!code && !isNaN(minP) && !isNaN(maxP) && maxP >= minP && maxP > 0) {
-                                awardedPoints = Math.floor(Math.random() * (maxP - minP + 1)) + minP;
-                                if (!isAdminMode) {
-                                    try {
-                                        await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (cur || 0) + awardedPoints);
-                                        await push(ref(db, "pendingPoints"), { playerName: currentPlayerName, points: awardedPoints, prizeName: prizeData.name, timestamp: Date.now(), status: "approved", processedAt: Date.now() });
-                                    } catch (e) {}
-                                }
-                                code = "點數已自動匯入你的錢包";
-                            }
+                    const qRef = ref(db, `prizes/${prizeId}/quantity`);
+                    const tx = isAdminMode ? { committed: true } : await runTransaction(qRef, cur => (cur === null || cur <= 0) ? undefined : cur - 1);
+                    if (!tx.committed) { showNotice("😢", "庫存不足", `很抱歉，「${prizeData.name || prizeId}」已無庫存。`); }
+                    else {
+                        let code = "";
+                        try { const cs = await get(ref(db, `prizeCodes/${prizeId}`)); if (cs.exists()) { const cObj = cs.val(); const used = new Set(Object.values(globalPlayedUsers).map(u => u && u.code).filter(c => c)); const av = Object.values(cObj).filter(c => c && !used.has(c)); if (av.length) code = av[0]; } } catch (e) {}
+                        let awardedPoints = 0;
+                        const minP = Number(prizeData.minPoints); const maxP = Number(prizeData.maxPoints);
+                        if (!code && !isNaN(minP) && !isNaN(maxP) && maxP >= minP && maxP > 0) {
+                            awardedPoints = Math.floor(Math.random() * (maxP - minP + 1)) + minP;
                             if (!isAdminMode) {
-                                await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "slot", won: prizeData.name || prizeId, code: code, time: Date.now(), group: honorUnlockedGroup || unlockedGroup, showOnBoard: true });
+                                try {
+                                    await runTransaction(ref(db, `pointUsers/${currentPlayerName}/points`), cur => (cur || 0) + awardedPoints);
+                                    await push(ref(db, "pendingPoints"), { playerName: currentPlayerName, points: awardedPoints, prizeName: prizeData.name, timestamp: Date.now(), status: "approved", processedAt: Date.now() });
+                                } catch (e) {}
                             }
-                            showSlotWinModal(prizeData.name, code, awardedPoints);
+                            code = "點數已自動匯入你的錢包";
                         }
-                    } catch (e) { console.error(e); alert("中獎處理失敗，請聯繫管理員"); }
+                        if (!isAdminMode) {
+                            await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "slot", won: prizeData.name || prizeId, code, time: Date.now(), group: honorUnlockedGroup || unlockedGroup, showOnBoard: true });
+                        }
+                        showSlotWinModal(prizeData.name, code, awardedPoints);
+                    }
                 } else if (isWin && !prizeData) {
                     if (!isAdminMode) {
                         try { await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "slot", won: `符號 ${prizeId} 未設定獎品`, code: "", time: Date.now(), group: honorUnlockedGroup || unlockedGroup, showOnBoard: false }); } catch (e) {}
                     }
-                    alert(`🎰 三個相同符號，但「${prizeId}」尚未設定獎品`);
+                    showNotice("🎰", "未綁定獎品", `三個相同符號，但「${prizeId}」尚未設定獎品`);
                 } else {
                     if (!isAdminMode) {
                         try { await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "slot", won: "銘謝惠顧", code: "", time: Date.now(), group: honorUnlockedGroup || unlockedGroup, showOnBoard: false }); } catch (e) {}
                     }
                     showSlotWinModal("銘謝惠顧", "", 0);
                 }
-            } catch (e) { console.error("拉霸錯誤:", e); alert("拉霸失敗，請稍後再試。錯誤：" + e.message); }
+            } catch (e) { console.error("拉霸錯誤:", e); showNotice("❌", "拉霸失敗", e.message || "請稍後再試"); }
             finally { isSlotSpinning = false; const lever = document.getElementById("slotLever"); if (lever) lever.style.pointerEvents = 'auto'; }
         }
         window.startSlot = startSlot;
 
         function drawGlassBall(ctx, x, y, r) {
             const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.05, x, y, r);
-            grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-            grad.addColorStop(0.25, 'rgba(200, 240, 255, 0.55)');
-            grad.addColorStop(0.6, 'rgba(130, 200, 240, 0.45)');
-            grad.addColorStop(0.9, 'rgba(80, 150, 220, 0.55)');
-            grad.addColorStop(1, 'rgba(50, 100, 180, 0.75)');
+            grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)'); grad.addColorStop(0.25, 'rgba(200, 240, 255, 0.55)');
+            grad.addColorStop(0.6, 'rgba(130, 200, 240, 0.45)'); grad.addColorStop(0.9, 'rgba(80, 150, 220, 0.55)'); grad.addColorStop(1, 'rgba(50, 100, 180, 0.75)');
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            ctx.beginPath(); ctx.arc(x, y, r - 0.5, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(220, 240, 255, 0.85)'; ctx.lineWidth = 1; ctx.stroke();
             ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.35, r * 0.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'; ctx.fill();
-            ctx.beginPath(); ctx.arc(x + r * 0.25, y + r * 0.35, r * 0.12, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 255, 255, 0.45)'; ctx.fill();
         }
         function drawBulb(ctx, x, y, r) {
-            const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 3.5);
-            glow.addColorStop(0, 'rgba(255,240,150,0.7)'); glow.addColorStop(1, 'rgba(255,240,150,0)');
-            ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 3.5, 0, Math.PI * 2); ctx.fill();
             const bulb = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
             bulb.addColorStop(0, '#ffffff'); bulb.addColorStop(0.55, '#ffe066'); bulb.addColorStop(1, '#f59f00');
             ctx.fillStyle = bulb; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
         }
         function drawPeg(ctx, x, y, r) {
-            ctx.beginPath(); ctx.arc(x + 1.2, y + 1.8, r * 1.05, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
-            const glow = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.2);
-            glow.addColorStop(0, 'rgba(255,220,80,0.45)'); glow.addColorStop(1, 'rgba(255,220,80,0)');
-            ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
             const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, 0, x, y, r);
-            grad.addColorStop(0, '#fffbd0'); grad.addColorStop(0.5, '#ffd700'); grad.addColorStop(0.85, '#e0a800'); grad.addColorStop(1, '#8b6914');
+            grad.addColorStop(0, '#fffbd0'); grad.addColorStop(0.5, '#ffd700'); grad.addColorStop(1, '#8b6914');
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill();
         }
         function drawRedBouncyPin(ctx, x, y, r) {
-            ctx.beginPath(); ctx.arc(x + 2, y + 3, r * 1.05, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fill();
-            const glow = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.5);
-            glow.addColorStop(0, 'rgba(255,80,80,0.55)'); glow.addColorStop(1, 'rgba(255,80,80,0)');
-            ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 2.5, 0, Math.PI * 2); ctx.fill();
             const grad = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.1, x, y, r);
-            grad.addColorStop(0, '#ffcccc'); grad.addColorStop(0.3, '#ff4444'); grad.addColorStop(0.7, '#c00000'); grad.addColorStop(1, '#5a0000');
+            grad.addColorStop(0, '#ffcccc'); grad.addColorStop(0.4, '#ff4444'); grad.addColorStop(1, '#5a0000');
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            ctx.beginPath(); ctx.arc(x - r * 0.4, y - r * 0.4, r * 0.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
         }
         function drawWindmillLocal(ctx, r) {
-            ctx.beginPath(); ctx.arc(2, 2, r * 1.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
             const armLen = r * 1.8; const armW = r * 0.8;
-            const grad = ctx.createLinearGradient(-armLen, -armLen, armLen, armLen);
-            grad.addColorStop(0, '#fceabb'); grad.addColorStop(0.5, '#f8b500'); grad.addColorStop(1, '#b37a00');
-            ctx.fillStyle = grad;
-            ctx.beginPath(); ctx.rect(-armLen, -armW / 2, armLen * 2, armW); ctx.fill();
-            ctx.beginPath(); ctx.rect(-armW / 2, -armLen, armW, armLen * 2); ctx.fill();
-            ctx.beginPath(); ctx.arc(0, 0, armW * 0.8, 0, Math.PI * 2); ctx.fillStyle = '#fffbd0'; ctx.fill();
-            ctx.strokeStyle = '#8b6914'; ctx.lineWidth = 1; ctx.stroke();
+            ctx.fillStyle = '#f8b500';
+            ctx.fillRect(-armLen, -armW / 2, armLen * 2, armW);
+            ctx.fillRect(-armW / 2, -armLen, armW, armLen * 2);
         }
         function drawHamsterLocal(ctx, r, bobPhase) {
             const bob = Math.sin(bobPhase) * r * 0.15;
             ctx.save(); ctx.translate(0, bob);
-            ctx.beginPath(); ctx.ellipse(0, r * 0.75, r * 0.9, r * 0.25, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
-            const bodyGrad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
-            bodyGrad.addColorStop(0, '#fff5e0'); bodyGrad.addColorStop(0.55, '#f5c97a'); bodyGrad.addColorStop(1, '#a06820');
-            ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2); ctx.fillStyle = bodyGrad; ctx.fill();
-            ctx.strokeStyle = 'rgba(80,40,0,0.55)'; ctx.lineWidth = 1; ctx.stroke();
-            ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill(); ctx.stroke();
-            ctx.beginPath(); ctx.arc(r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill(); ctx.stroke();
-            ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.55, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#ff90a0'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.55, -r * 0.55, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#ff90a0'; ctx.fill();
-            ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.09, 0, Math.PI * 2); ctx.fillStyle = '#7a3020'; ctx.fill();
+            ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill();
             ctx.restore();
         }
         function drawPortalLocal(ctx, r, phase) {
             const t = performance.now() * 0.004 + phase;
-            const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.6);
-            glow.addColorStop(0, 'rgba(200,130,255,0.85)'); glow.addColorStop(0.4, 'rgba(140,80,230,0.55)'); glow.addColorStop(1, 'rgba(120,60,220,0)');
-            ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, r * 1.6, 0, Math.PI * 2); ctx.fill();
-            const base = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
-            base.addColorStop(0, '#e0c0ff'); base.addColorStop(0.5, '#9b5de5'); base.addColorStop(1, '#3a1a6a');
-            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = base; ctx.fill();
-            for (let i = 0; i < 3; i++) {
-                const rr = r * (0.35 + i * 0.22);
-                ctx.beginPath(); ctx.arc(0, 0, rr, t + i * 1.2, t + i * 1.2 + Math.PI * 1.4);
-                ctx.strokeStyle = `rgba(240,220,255,${0.85 - i * 0.2})`; ctx.lineWidth = 2.5; ctx.stroke();
-            }
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = '#9b5de5'; ctx.fill();
+            ctx.beginPath(); ctx.arc(0, 0, r * 0.6, t, t + Math.PI * 1.4); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
         }
         function drawSpring(ctx, cx, topY, bottomY, radius, turns) {
-            ctx.save(); ctx.strokeStyle = '#c0c0c0'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+            ctx.save(); ctx.strokeStyle = '#c0c0c0'; ctx.lineWidth = 2.5;
             const totalH = bottomY - topY; const segs = turns * 24;
             ctx.beginPath();
             for (let i = 0; i <= segs; i++) {
-                const t = i / segs; const y = topY + t * totalH; const angle = t * turns * Math.PI * 2;
-                const x = cx + Math.sin(angle) * radius;
+                const t = i / segs; const y = topY + t * totalH;
+                const x = cx + Math.sin(t * turns * Math.PI * 2) * radius;
                 if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
             }
             ctx.stroke(); ctx.restore();
         }
         function drawLeverKnob(ctx, cx, cy) {
-            const rodGrad = ctx.createLinearGradient(cx - 4, cy - 22, cx + 4, cy + 22);
-            rodGrad.addColorStop(0, '#4a4a4a'); rodGrad.addColorStop(0.5, '#ffffff'); rodGrad.addColorStop(1, '#3a3a3a');
-            ctx.fillStyle = rodGrad; ctx.fillRect(cx - 4, cy - 22, 8, 22);
-            ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2);
-            const ballGrad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 11);
-            ballGrad.addColorStop(0, '#ff9a9a'); ballGrad.addColorStop(0.5, '#e02020'); ballGrad.addColorStop(1, '#7a0000');
-            ctx.fillStyle = ballGrad; ctx.fill();
+            ctx.fillStyle = '#ddd'; ctx.fillRect(cx - 4, cy - 22, 8, 22);
+            ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fillStyle = '#e02020'; ctx.fill();
         }
-
         function buildArcWallByCircle(engine, cx, cy, R, startAngle, endAngle, thickness, segments) {
             const Bodies = Matter.Bodies; const Composite = Matter.Composite;
             for (let i = 0; i < segments; i++) {
@@ -1455,44 +1362,30 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                 const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
                 const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) + thickness * 0.9;
                 const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-                Composite.add(engine.world, Bodies.rectangle(mid.x, mid.y, len, thickness, {
-                    isStatic: true, angle: angle, friction: 0, frictionStatic: 0, restitution: 0.2, slop: 0.02, render: { visible: false }
-                }));
+                Composite.add(engine.world, Bodies.rectangle(mid.x, mid.y, len, thickness, { isStatic: true, angle, render: { visible: false } }));
             }
         }
-
         function drawPachinkoSceneStatic(cctx, renderWidth, renderHeight, pegs, springInfo, railLeft, railRight, railTop, railBottom, arcCx, arcCy, arcR, leftWallX, leftWallTop, leftWallBottom) {
             const wallT = Math.max(10, Math.round(renderWidth * 0.042));
-            const bg = cctx.createLinearGradient(0, 0, 0, renderHeight);
-            bg.addColorStop(0, '#0a1226'); bg.addColorStop(1, '#03050a');
-            cctx.fillStyle = bg; cctx.fillRect(0, 0, renderWidth, renderHeight);
-            const goldGrad = cctx.createLinearGradient(0, 0, renderWidth, renderHeight);
-            goldGrad.addColorStop(0, '#f6e27a'); goldGrad.addColorStop(0.5, '#d4af37'); goldGrad.addColorStop(1, '#8b6914');
-            cctx.fillStyle = goldGrad;
+            cctx.fillStyle = '#070d1d'; cctx.fillRect(0, 0, renderWidth, renderHeight);
+            cctx.fillStyle = '#d4af37';
             cctx.fillRect(0, 0, renderWidth, 20); cctx.fillRect(0, renderHeight - 20, renderWidth, 20);
             cctx.fillRect(0, 0, 20, renderHeight); cctx.fillRect(renderWidth - 20, 0, 20, renderHeight);
             for (let x = 40; x < renderWidth - 30; x += 42) { drawBulb(cctx, x, 10, 3.5); drawBulb(cctx, x, renderHeight - 10, 3.5); }
-            for (let y = 42; y < renderHeight - 30; y += 42) { drawBulb(cctx, 10, y, 3.5); drawBulb(cctx, renderWidth - 10, y, 3.5); }
-            const woodGrad = cctx.createLinearGradient(0, 0, renderWidth, renderHeight);
-            woodGrad.addColorStop(0, '#e0a866'); woodGrad.addColorStop(0.5, '#c07830'); woodGrad.addColorStop(1, '#8b4513');
-            const topY = arcCy - arcR;
-            const topLeftCornerCx = leftWallX + arcR;
-            const topRightCornerCx = railRight - arcR;
-            cctx.save(); cctx.strokeStyle = woodGrad; cctx.lineWidth = wallT;
+            cctx.strokeStyle = '#c07830'; cctx.lineWidth = wallT;
             cctx.beginPath();
             cctx.moveTo(leftWallX, arcCy);
-            cctx.arc(topLeftCornerCx, arcCy, arcR, Math.PI, Math.PI * 1.5);
-            cctx.lineTo(topRightCornerCx, topY);
-            cctx.arc(topRightCornerCx, arcCy, arcR, Math.PI * 1.5, Math.PI * 2);
-            cctx.stroke(); cctx.restore();
-            cctx.fillStyle = woodGrad;
+            cctx.arc(leftWallX + arcR, arcCy, arcR, Math.PI, Math.PI * 1.5);
+            cctx.lineTo(railRight - arcR, arcCy - arcR);
+            cctx.arc(railRight - arcR, arcCy, arcR, Math.PI * 1.5, Math.PI * 2);
+            cctx.stroke();
+            cctx.fillStyle = '#c07830';
             cctx.fillRect(leftWallX - wallT / 2, leftWallTop, wallT, leftWallBottom - leftWallTop);
             cctx.fillRect(railRight - wallT / 2, leftWallTop, wallT, railBottom - leftWallTop);
             cctx.fillRect(railLeft - wallT / 2, railTop, wallT, railBottom - railTop);
             drawSpring(cctx, springInfo.x, springInfo.topY, springInfo.bottomY, 9, 4.5);
             drawLeverKnob(cctx, springInfo.x, springInfo.leverY);
             for (const p of pegs) {
-                if (p.isWindmill) continue;
                 if (p.isRedPin) drawRedBouncyPin(cctx, p.x, p.y, p.r);
                 else drawPeg(cctx, p.x, p.y, p.r);
             }
@@ -1503,97 +1396,66 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             const container = document.getElementById("pachinkoContainer"); if (!container) return;
             container.innerHTML = "";
             cleanupPachinko();
-            const Engine = Matter.Engine, Bodies = Matter.Bodies, Composite = Matter.Composite, Events = Matter.Events, Body = Matter.Body;
+            const Engine = Matter.Engine, Bodies = Matter.Bodies, Composite = Matter.Composite, Events = Matter.Events;
             pachinkoEngine = Engine.create();
             pachinkoEngine.gravity.y = 0.55;
-            pachinkoEngine.positionIterations = 20;
-            pachinkoEngine.velocityIterations = 20;
-            let renderWidth = container.clientWidth || 328;
-            if (renderWidth < 260) renderWidth = 260;
-            if (renderWidth > 420) renderWidth = 420;
+            let renderWidth = Math.max(260, Math.min(420, container.clientWidth || 328));
             const renderHeight = Math.round(renderWidth * 1.45);
             const dpr = Math.min(window.devicePixelRatio || 1, 2);
             const canvas = document.createElement("canvas");
-            canvas.width = Math.round(renderWidth * dpr);
-            canvas.height = Math.round(renderHeight * dpr);
-            canvas.style.display = "block"; canvas.style.maxWidth = "100%"; canvas.style.height = "auto"; canvas.style.background = "#050810";
+            canvas.width = Math.round(renderWidth * dpr); canvas.height = Math.round(renderHeight * dpr);
+            canvas.style.display = "block"; canvas.style.maxWidth = "100%"; canvas.style.height = "auto";
             container.appendChild(canvas);
-            const ctx2d = canvas.getContext("2d");
-            ctx2d.scale(dpr, dpr);
-            pachinkoRender = { options: { width: renderWidth, height: renderHeight }, canvas: canvas };
+            const ctx2d = canvas.getContext("2d"); ctx2d.scale(dpr, dpr);
+            pachinkoRender = { options: { width: renderWidth, height: renderHeight }, canvas };
             pachinkoRenderHeight = renderHeight;
-            const inv = { visible: false };
-            const FRAME = 20;
-            const playLeft = FRAME, playRight = renderWidth - FRAME, playTop = FRAME, playBottom = renderHeight - FRAME;
+            const inv = { visible: false }, FRAME = 20;
             Composite.add(pachinkoEngine.world, [
-                Bodies.rectangle(playLeft - 40, renderHeight / 2, 80, renderHeight * 3, { isStatic: true, render: inv, restitution: 0.1, friction: 0 }),
-                Bodies.rectangle(playRight + 40, renderHeight / 2, 80, renderHeight * 3, { isStatic: true, render: inv, restitution: 0.1, friction: 0 }),
-                Bodies.rectangle(renderWidth / 2, playTop - 40, renderWidth * 3, 80, { isStatic: true, render: inv, restitution: 0.1, friction: 0 }),
-                Bodies.rectangle(renderWidth / 2, playBottom + 40, renderWidth * 3, 80, { isStatic: true, render: inv, restitution: 0.1, friction: 0 })
+                Bodies.rectangle(FRAME - 40, renderHeight / 2, 80, renderHeight * 3, { isStatic: true, render: inv }),
+                Bodies.rectangle(renderWidth - FRAME + 40, renderHeight / 2, 80, renderHeight * 3, { isStatic: true, render: inv }),
+                Bodies.rectangle(renderWidth / 2, FRAME - 40, renderWidth * 3, 80, { isStatic: true, render: inv }),
+                Bodies.rectangle(renderWidth / 2, renderHeight - FRAME + 40, renderWidth * 3, 80, { isStatic: true, render: inv })
             ]);
             const wallT = Math.max(10, Math.round(renderWidth * 0.042));
-            const arcLeftEndX = playLeft + 4, arcRightEndX = playRight - 4;
-            arcCx = (arcLeftEndX + arcRightEndX) / 2;
-            arcR = Math.round(renderWidth * 0.14);
-            arcCy = playTop + wallT / 2 + arcR;
-            leftWallX = arcLeftEndX; leftWallTop = arcCy; leftWallBottom = Math.round(renderHeight * 0.89);
-            railRight = arcRightEndX; railBottom = Math.round(renderHeight * 0.89);
+            leftWallX = FRAME + 4; railRight = renderWidth - FRAME - 4;
+            arcR = Math.round(renderWidth * 0.14); arcCy = FRAME + wallT / 2 + arcR;
+            leftWallTop = arcCy; leftWallBottom = Math.round(renderHeight * 0.89); railBottom = Math.round(renderHeight * 0.89);
             const railInnerWidth = Math.max(22, Math.round(renderWidth * 0.075));
             const railLeft = railRight - wallT / 2 - railInnerWidth - wallT / 2;
             const railTop = arcCy + Math.round(renderHeight * 0.04);
-            pachinkoBallRestX = (railLeft + railRight) / 2;
-            pachinkoBallRestY = railBottom - 10;
-            pachinkoRailLeftX = railLeft;
+            pachinkoBallRestX = (railLeft + railRight) / 2; pachinkoBallRestY = railBottom - 10; pachinkoRailLeftX = railLeft;
             springInfo = { x: pachinkoBallRestX, topY: pachinkoBallRestY + 12, bottomY: Math.round(renderHeight * 0.945), leverY: Math.round(renderHeight * 0.965) };
-            const topLeftCornerCx = leftWallX + arcR, topRightCornerCx = railRight - arcR;
-            buildArcWallByCircle(pachinkoEngine, topLeftCornerCx, arcCy, arcR, Math.PI, Math.PI * 1.5, wallT, 12);
-            buildArcWallByCircle(pachinkoEngine, topRightCornerCx, arcCy, arcR, Math.PI * 1.5, Math.PI * 2, wallT, 12);
+            buildArcWallByCircle(pachinkoEngine, leftWallX + arcR, arcCy, arcR, Math.PI, Math.PI * 1.5, wallT, 12);
+            buildArcWallByCircle(pachinkoEngine, railRight - arcR, arcCy, arcR, Math.PI * 1.5, Math.PI * 2, wallT, 12);
             Composite.add(pachinkoEngine.world, [
-                Bodies.rectangle(leftWallX, (leftWallTop + leftWallBottom) / 2, wallT, leftWallBottom - leftWallTop, { isStatic: true, render: inv, restitution: 0.2, friction: 0 }),
-                Bodies.rectangle(railRight, (leftWallTop + railBottom) / 2, wallT, railBottom - leftWallTop, { isStatic: true, render: inv, restitution: 0.2, friction: 0 }),
-                Bodies.rectangle(railLeft, (railTop + railBottom) / 2, wallT, railBottom - railTop, { isStatic: true, render: inv, restitution: 0.2, friction: 0 })
+                Bodies.rectangle(leftWallX, (leftWallTop + leftWallBottom) / 2, wallT, leftWallBottom - leftWallTop, { isStatic: true, render: inv }),
+                Bodies.rectangle(railRight, (leftWallTop + railBottom) / 2, wallT, railBottom - leftWallTop, { isStatic: true, render: inv }),
+                Bodies.rectangle(railLeft, (railTop + railBottom) / 2, wallT, railBottom - railTop, { isStatic: true, render: inv })
             ]);
-
             pegs = [];
-            const pegAreaLeft = leftWallX + wallT / 2 + 16;
-            const pegAreaRight = railLeft - wallT / 2 - 16;
-            const pegAreaTop = arcCy + 18;
-            const pegAreaBottom = Math.round(renderHeight * 0.72);
-            const rows = 7, cols = 6;
-            for (let r = 0; r < rows; r++) {
-                const py = pegAreaTop + (pegAreaBottom - pegAreaTop) * (r / Math.max(1, rows - 1));
-                const offset = (r % 2 === 1) ? ((pegAreaRight - pegAreaLeft) / (cols * 2)) : 0;
-                for (let c = 0; c < cols; c++) {
-                    const px = pegAreaLeft + ((pegAreaRight - pegAreaLeft) / Math.max(1, cols - 1)) * c + offset * 0.4;
+            const pegAreaLeft = leftWallX + wallT / 2 + 16, pegAreaRight = railLeft - wallT / 2 - 16;
+            const pegAreaTop = arcCy + 18, pegAreaBottom = Math.round(renderHeight * 0.72);
+            for (let r = 0; r < 7; r++) {
+                const py = pegAreaTop + (pegAreaBottom - pegAreaTop) * (r / 6);
+                const offset = (r % 2 === 1) ? ((pegAreaRight - pegAreaLeft) / 12) : 0;
+                for (let c = 0; c < 6; c++) {
+                    const px = pegAreaLeft + ((pegAreaRight - pegAreaLeft) / 5) * c + offset * 0.4;
                     if (px > pegAreaLeft && px < pegAreaRight) {
                         const isRedPin = (r === 2 && (c === 1 || c === 3)) || (r === 4 && c === 2);
                         const pr = isRedPin ? 6.5 : 4.2;
                         pegs.push({ x: px, y: py, r: pr, isRedPin });
-                        Composite.add(pachinkoEngine.world, Bodies.circle(px, py, pr, { isStatic: true, restitution: isRedPin ? 1.15 : 0.75, friction: 0, render: inv }));
+                        Composite.add(pachinkoEngine.world, Bodies.circle(px, py, pr, { isStatic: true, restitution: isRedPin ? 1.15 : 0.75, render: inv }));
                     }
                 }
             }
-
-            windmills = [];
-            const wmX = (pegAreaLeft + pegAreaRight) / 2;
-            const wmY = (pegAreaTop + pegAreaBottom) * 0.55;
-            windmills.push({ x: wmX, y: wmY, r: 10, angle: 0, speed: 0.03 });
-
-            portals = [];
-            portals.push({ ax: pegAreaLeft + 24, ay: pegAreaTop + 50, bx: pegAreaRight - 24, by: pegAreaBottom - 25, radius: 13 });
+            windmills = [{ x: (pegAreaLeft + pegAreaRight) / 2, y: (pegAreaTop + pegAreaBottom) * 0.55, r: 10, angle: 0, speed: 0.03 }];
+            portals = [{ ax: pegAreaLeft + 24, ay: pegAreaTop + 50, bx: pegAreaRight - 24, by: pegAreaBottom - 25, radius: 13 }];
             portalFlashes = [];
-
-            hamsterBody = null;
-            if (pachinkoHamsterPrizeId) {
-                hamsterBody = { x: (pegAreaLeft + pegAreaRight) / 2, y: pegAreaTop + 30, r: 15, vx: 1.4, vy: 1.1, bob: 0 };
-            }
-
+            hamsterBody = pachinkoHamsterPrizeId ? { x: (pegAreaLeft + pegAreaRight) / 2, y: pegAreaTop + 30, r: 15, vx: 1.4, vy: 1.1, bob: 0 } : null;
             pachinkoBins = [];
             const binCount = (pachinkoBinLayout && pachinkoBinLayout.length >= 2) ? pachinkoBinLayout.length : 7;
-            const binY = Math.round(renderHeight * 0.85);
-            const binH = Math.round(renderHeight * 0.08);
-            const totalBinW = railLeft - leftWallX;
-            const binW = totalBinW / binCount;
+            const binY = Math.round(renderHeight * 0.85), binH = Math.round(renderHeight * 0.08);
+            const binW = (railLeft - leftWallX) / binCount;
             const prizeIds = Object.keys(lastPrizes || {});
             for (let i = 0; i < binCount; i++) {
                 const bx = leftWallX + binW * (i + 0.5);
@@ -1601,44 +1463,30 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                 const pid = cfg.prizeId || prizeIds[0] || "";
                 const pdata = lastPrizes?.[pid] || { name: cfg.label || pid || "獎品" };
                 pachinkoBins.push({ x: bx, y: binY, width: binW, height: binH, prizeId: pid, prizeData: pdata, label: cfg.label || pdata.name || "" });
-                if (i > 0) {
-                    const divX = leftWallX + binW * i;
-                    Composite.add(pachinkoEngine.world, Bodies.rectangle(divX, binY, 3, binH, { isStatic: true, render: inv, restitution: 0.2 }));
-                }
+                if (i > 0) Composite.add(pachinkoEngine.world, Bodies.rectangle(leftWallX + binW * i, binY, 3, binH, { isStatic: true, render: inv }));
             }
-
             resetPachinkoAfterDraw();
-
             Events.on(pachinkoEngine, "collisionStart", (evt) => {
                 for (const pair of evt.pairs) {
-                    if (pair.bodyA === pachinkoBall || pair.bodyB === pachinkoBall) {
-                        playPegSound();
-                    }
+                    if (pair.bodyA === pachinkoBall || pair.bodyB === pachinkoBall) playPegSound();
                 }
             });
-
             let lastTime = performance.now();
             function physicsStep(now) {
-                const dt = Math.min(32, now - lastTime);
-                lastTime = now;
+                const dt = Math.min(32, now - lastTime); lastTime = now;
                 if (pachinkoEngine) {
                     Engine.update(pachinkoEngine, dt);
                     updatePortals();
                     if (hamsterBody) {
-                        hamsterBody.x += hamsterBody.vx;
-                        hamsterBody.y += hamsterBody.vy;
-                        hamsterBody.bob += 0.12;
+                        hamsterBody.x += hamsterBody.vx; hamsterBody.y += hamsterBody.vy; hamsterBody.bob += 0.12;
                         if (hamsterBody.x < pegAreaLeft + 15 || hamsterBody.x > pegAreaRight - 15) hamsterBody.vx *= -1;
                         if (hamsterBody.y < pegAreaTop + 15 || hamsterBody.y > pegAreaBottom - 10) hamsterBody.vy *= -1;
                         if (pachinkoBall && !pachinkoBall.isStatic && Date.now() - hamsterLastHitTime > 1200) {
-                            const d = Math.hypot(pachinkoBall.position.x - hamsterBody.x, pachinkoBall.position.y - hamsterBody.y);
-                            if (d < hamsterBody.r + pachinkoBallRadius) {
+                            if (Math.hypot(pachinkoBall.position.x - hamsterBody.x, pachinkoBall.position.y - hamsterBody.y) < hamsterBody.r + pachinkoBallRadius) {
                                 hamsterLastHitTime = Date.now();
                                 if (pachinkoCheckIntervalId) { clearInterval(pachinkoCheckIntervalId); pachinkoCheckIntervalId = null; }
                                 const hPrize = lastPrizes?.[pachinkoHamsterPrizeId];
-                                if (hPrize) {
-                                    settlePachinkoResult({ prizeId: pachinkoHamsterPrizeId, prizeData: hPrize });
-                                }
+                                if (hPrize) settlePachinkoResult({ prizeId: pachinkoHamsterPrizeId, prizeData: hPrize });
                             }
                         }
                     }
@@ -1646,58 +1494,32 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                 pachinkoPhysicsLoopId = requestAnimationFrame(physicsStep);
             }
             pachinkoPhysicsLoopId = requestAnimationFrame(physicsStep);
-
             function renderLoop() {
                 if (!pachinkoRender) return;
                 ctx2d.clearRect(0, 0, renderWidth, renderHeight);
                 drawPachinkoSceneStatic(ctx2d, renderWidth, renderHeight, pegs, springInfo, railLeft, railRight, railTop, railBottom, arcCx, arcCy, arcR, leftWallX, leftWallTop, leftWallBottom);
-                for (const wm of windmills) {
-                    wm.angle += wm.speed;
-                    ctx2d.save(); ctx2d.translate(wm.x, wm.y); ctx2d.rotate(wm.angle);
-                    drawWindmillLocal(ctx2d, wm.r);
-                    ctx2d.restore();
-                }
-                for (const p of portals) {
-                    ctx2d.save(); ctx2d.translate(p.ax, p.ay); drawPortalLocal(ctx2d, p.radius, 0); ctx2d.restore();
-                    ctx2d.save(); ctx2d.translate(p.bx, p.by); drawPortalLocal(ctx2d, p.radius, 2); ctx2d.restore();
-                }
-                const nowMs = performance.now();
-                portalFlashes = portalFlashes.filter(f => nowMs - f.startTime < f.maxAge);
-                for (const f of portalFlashes) {
-                    const alpha = 1 - (nowMs - f.startTime) / f.maxAge;
-                    ctx2d.beginPath(); ctx2d.arc(f.x, f.y, 18 * (1 + (1 - alpha) * 0.6), 0, Math.PI * 2);
-                    ctx2d.strokeStyle = `rgba(220,160,255,${alpha})`; ctx2d.lineWidth = 3; ctx2d.stroke();
-                }
+                for (const wm of windmills) { wm.angle += wm.speed; ctx2d.save(); ctx2d.translate(wm.x, wm.y); ctx2d.rotate(wm.angle); drawWindmillLocal(ctx2d, wm.r); ctx2d.restore(); }
+                for (const p of portals) { ctx2d.save(); ctx2d.translate(p.ax, p.ay); drawPortalLocal(ctx2d, p.radius, 0); ctx2d.restore(); ctx2d.save(); ctx2d.translate(p.bx, p.by); drawPortalLocal(ctx2d, p.radius, 2); ctx2d.restore(); }
                 for (const bin of pachinkoBins) {
-                    ctx2d.fillStyle = 'rgba(255, 215, 0, 0.14)';
-                    ctx2d.fillRect(bin.x - bin.width / 2 + 2, bin.y - bin.height / 2, bin.width - 4, bin.height);
-                    ctx2d.strokeStyle = 'rgba(255, 215, 0, 0.5)';
-                    ctx2d.strokeRect(bin.x - bin.width / 2 + 2, bin.y - bin.height / 2, bin.width - 4, bin.height);
-                    ctx2d.fillStyle = '#ffd700';
-                    ctx2d.font = 'bold 10px "Noto Sans TC", sans-serif';
-                    ctx2d.textAlign = 'center';
+                    ctx2d.fillStyle = 'rgba(255, 215, 0, 0.14)'; ctx2d.fillRect(bin.x - bin.width / 2 + 2, bin.y - bin.height / 2, bin.width - 4, bin.height);
+                    ctx2d.strokeStyle = 'rgba(255, 215, 0, 0.5)'; ctx2d.strokeRect(bin.x - bin.width / 2 + 2, bin.y - bin.height / 2, bin.width - 4, bin.height);
+                    ctx2d.fillStyle = '#ffd700'; ctx2d.font = 'bold 10px "Noto Sans TC", sans-serif'; ctx2d.textAlign = 'center';
                     ctx2d.fillText((bin.label || bin.prizeData?.name || '').slice(0, 5), bin.x, bin.y + 4);
                 }
                 if (hamsterBody) {
                     ctx2d.save(); ctx2d.translate(hamsterBody.x, hamsterBody.y);
-                    if (pachinkoHamsterImgObj && pachinkoHamsterImgObj.complete && pachinkoHamsterImgObj.naturalWidth > 0) {
-                        ctx2d.drawImage(pachinkoHamsterImgObj, -hamsterBody.r, -hamsterBody.r, hamsterBody.r * 2, hamsterBody.r * 2);
-                    } else {
-                        drawHamsterLocal(ctx2d, hamsterBody.r, hamsterBody.bob);
-                    }
+                    if (pachinkoHamsterImgObj && pachinkoHamsterImgObj.complete && pachinkoHamsterImgObj.naturalWidth > 0) ctx2d.drawImage(pachinkoHamsterImgObj, -hamsterBody.r, -hamsterBody.r, hamsterBody.r * 2, hamsterBody.r * 2);
+                    else drawHamsterLocal(ctx2d, hamsterBody.r, hamsterBody.bob);
                     ctx2d.restore();
                 }
-                if (pachinkoBall) {
-                    drawGlassBall(ctx2d, pachinkoBall.position.x, pachinkoBall.position.y, pachinkoBallRadius);
-                }
+                if (pachinkoBall) drawGlassBall(ctx2d, pachinkoBall.position.x, pachinkoBall.position.y, pachinkoBallRadius);
                 pachinkoRenderLoopId = requestAnimationFrame(renderLoop);
             }
             pachinkoRenderLoopId = requestAnimationFrame(renderLoop);
         }
 
         function updatePortals() {
-            if (!pachinkoBall || pachinkoBall.isStatic) return;
-            if (Date.now() < portalCooldownUntil) return;
+            if (!pachinkoBall || pachinkoBall.isStatic || Date.now() < portalCooldownUntil) return;
             const pos = pachinkoBall.position;
             for (const p of portals) {
                 if (Math.hypot(pos.x - p.ax, pos.y - p.ay) < p.radius * 0.7) { teleportBall(p.bx, p.by); return; }
@@ -1706,10 +1528,6 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
         }
         function teleportBall(tx, ty) {
             portalCooldownUntil = Date.now() + 500;
-            const oldPos = { x: pachinkoBall.position.x, y: pachinkoBall.position.y };
-            const nowMs = performance.now();
-            portalFlashes.push({ x: oldPos.x, y: oldPos.y, startTime: nowMs, maxAge: 500 });
-            portalFlashes.push({ x: tx, y: ty, startTime: nowMs, maxAge: 500 });
             Matter.Body.setPosition(pachinkoBall, { x: tx, y: ty });
             Matter.Body.setVelocity(pachinkoBall, { x: (Math.random() - 0.5) * 3, y: 2 + Math.random() * 2 });
             playPachinkoSound();
@@ -1723,12 +1541,11 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             if (!track || !knob || track.dataset.bound === '1') return;
             track.dataset.bound = '1';
             function startDrag(e) {
-                if (pachinkoBallDropped) return; if (!currentPlayerName) return;
+                if (pachinkoBallDropped || !currentPlayerName) return;
                 const drawCount = globalPlayedUsers[currentPlayerName]?.drawCount || 0;
                 const limit = getMaxDrawsForPlayer(currentPlayerName);
                 if (!isAdminMode && drawCount >= limit) return;
-                leverDragging = true; leverStartClientY = getPointerClientY(e); leverStartTop = knob.offsetTop;
-                knob.style.transition = 'none'; e.preventDefault();
+                leverDragging = true; leverStartClientY = getPointerClientY(e); leverStartTop = knob.offsetTop; knob.style.transition = 'none'; e.preventDefault();
             }
             function moveDrag(e) {
                 if (!leverDragging) return;
@@ -1743,17 +1560,12 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                 leverDragging = false;
                 const maxTop = track.clientHeight - knob.offsetHeight - 6;
                 const power = Math.max(0, Math.min(1, leverCurrentOffset / (maxTop - 6)));
-                knob.style.transition = 'top 0.25s cubic-bezier(0.4, 0, 0.6, 1)';
-                knob.style.top = '6px'; leverCurrentOffset = 0; updatePowerDisplay(0);
+                knob.style.transition = 'top 0.25s cubic-bezier(0.4, 0, 0.6, 1)'; knob.style.top = '6px'; leverCurrentOffset = 0; updatePowerDisplay(0);
                 if (power > 0.02) launchBall(power);
             }
-            track.addEventListener('mousedown', startDrag);
-            track.addEventListener('touchstart', startDrag, { passive: false });
-            document.addEventListener('mousemove', moveDrag);
-            document.addEventListener('touchmove', moveDrag, { passive: false });
-            document.addEventListener('mouseup', endDrag);
-            document.addEventListener('touchend', endDrag);
-            track.addEventListener('touchcancel', endDrag);
+            track.addEventListener('mousedown', startDrag); track.addEventListener('touchstart', startDrag, { passive: false });
+            document.addEventListener('mousemove', moveDrag); document.addEventListener('touchmove', moveDrag, { passive: false });
+            document.addEventListener('mouseup', endDrag); document.addEventListener('touchend', endDrag); track.addEventListener('touchcancel', endDrag);
         }
 
         function launchBall(power) {
@@ -1763,8 +1575,7 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             if (!isAdminMode && drawCount >= limit) return;
             Matter.Body.setStatic(pachinkoBall, false);
             Matter.Body.setVelocity(pachinkoBall, { x: 0, y: -(6 + power * 26) });
-            pachinkoBallDropped = true;
-            playPachinkoSound();
+            pachinkoBallDropped = true; playPachinkoSound();
             const renderWidth = pachinkoRender ? pachinkoRender.options.width : pachinkoWidth;
             const renderHeight = pachinkoRender ? pachinkoRender.options.height : pachinkoHeight;
             const playedRef = ref(db, `playedUsers/${currentPlayerName}`);
@@ -1806,7 +1617,7 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             const prizeId = chosenBin.prizeId; const prizeData = chosenBin.prizeData;
             try {
                 const tx = isAdminMode ? { committed: true } : await runTransaction(ref(db, `prizes/${prizeId}/quantity`), cur => (cur === null || cur <= 0) ? undefined : cur - 1);
-                if (!tx.committed) { alert(`很抱歉，「${prizeData.name || prizeId}」已無庫存。`); resetPachinkoAfterDraw(); return; }
+                if (!tx.committed) { showNotice("😢", "庫存不足", `很抱歉，「${prizeData.name || prizeId}」已無庫存。`); resetPachinkoAfterDraw(); return; }
                 let code = "";
                 try { const cs = await get(ref(db, `prizeCodes/${prizeId}`)); if (cs.exists()) { const cObj = cs.val(); const used = new Set(Object.values(globalPlayedUsers).map(u => u && u.code).filter(Boolean)); const av = Object.values(cObj).filter(c => c && !used.has(c)); if (av.length) code = av[0]; } } catch (e) {}
                 let awardedPoints = 0;
@@ -1822,999 +1633,331 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
                     code = "點數已自動匯入你的錢包";
                 }
                 if (!isAdminMode) {
-                    await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "pachinko", won: prizeData.name || prizeId, code: code, time: Date.now(), group: honorUnlockedGroup || unlockedGroup, showOnBoard: true });
+                    await push(ref(db, `drawRecords/${currentPlayerName}`), { type: "pachinko", won: prizeData.name || prizeId, code, time: Date.now(), group: honorUnlockedGroup || unlockedGroup, showOnBoard: true });
                 }
                 showSlotWinModal(prizeData.name, code, awardedPoints);
-            } catch (e) { console.error(e); alert("中獎處理失敗，請聯繫管理員"); }
+            } catch (e) { console.error(e); showNotice("❌", "錯誤", "中獎處理失敗，請聯繫管理員"); }
             finally { resetPachinkoAfterDraw(); }
         }
 
         function resetPachinkoAfterDraw() {
             if (pachinkoBall) { Matter.Composite.remove(pachinkoEngine.world, pachinkoBall); pachinkoBall = null; }
             if (pachinkoEngine && pachinkoRender) {
-                pachinkoBall = Matter.Bodies.circle(pachinkoBallRestX, pachinkoBallRestY, pachinkoBallRadius, {
-                    isStatic: true, restitution: 0.4, friction: 0.001, frictionAir: 0.0018, density: 0.002, render: { visible: false }
-                });
+                pachinkoBall = Matter.Bodies.circle(pachinkoBallRestX, pachinkoBallRestY, pachinkoBallRadius, { isStatic: true, restitution: 0.4, render: { visible: false } });
                 Matter.Composite.add(pachinkoEngine.world, pachinkoBall);
             }
             pachinkoBallDropped = false;
         }
 
-// ---------- 保齡球核心（1~100瓶三角排列、自適應球道、溝槽/頂端消失、每局1球、3D滾動與連鎖碰倒、兩段式打球、防作弊結算） ----------
+        // ---------- 保齡球核心 ----------
         function getBowlingScale(y) {
             if (bowlingLaneBottom === bowlingLaneTop) return 1;
-            let t = (y - bowlingLaneTop) / (bowlingLaneBottom - bowlingLaneTop);
-            t = Math.max(0, Math.min(1, t));
+            const t = Math.max(0, Math.min(1, (y - bowlingLaneTop) / (bowlingLaneBottom - bowlingLaneTop)));
             return 0.62 + t * 0.38;
         }
-
         function getLaneWidthFactorForPins(pinCount) {
-    const count = Math.max(1, Math.min(100, Number(pinCount) || 10));
-    // 計算最寬排的瓶數
-    let maxRow = 1;
-    let sum = 0;
-    while (sum + maxRow < count) { sum += maxRow; maxRow++; }
-    
-    // 【修正】每個瓶子佔用寬度從 22 增加到 30 (配合更大的水平間距)
-    const unitWidth = 30; 
-    const topWidthNeeded = maxRow * unitWidth;
-    
-    const baseBottomWidth = 320;
-    // 計算頂部需要的縮放係數，並保留 20% 邊距
-    let factor = (topWidthNeeded * 1.2) / baseBottomWidth;
-    
-    return Math.max(0.82, Math.min(1.8, factor));
-}
-
+            const count = Math.max(1, Math.min(100, Number(pinCount) || 10));
+            let maxRow = 1, sum = 0;
+            while (sum + maxRow < count) { sum += maxRow; maxRow++; }
+            const factor = (maxRow * 30 * 1.2) / 320;
+            return Math.max(0.82, Math.min(1.8, factor));
+        }
         function getLaneEdgesAtY(y) {
-            const w = bowlingLaneRight - bowlingLaneLeft;
-            const lanePhysW = w * getLaneWidthFactorForPins(bowlingConfig.pinCount);
+            const lanePhysW = (bowlingLaneRight - bowlingLaneLeft) * getLaneWidthFactorForPins(bowlingConfig.pinCount);
             const cx = (bowlingLaneLeft + bowlingLaneRight) / 2;
             if (bowlingLaneBottom === bowlingLaneTop) return { left: cx - lanePhysW / 2, right: cx + lanePhysW / 2, width: lanePhysW, cx, scale: 1 };
-            let t = (y - bowlingLaneTop) / (bowlingLaneBottom - bowlingLaneTop);
-            t = Math.max(0, Math.min(1, t));
+            const t = Math.max(0, Math.min(1, (y - bowlingLaneTop) / (bowlingLaneBottom - bowlingLaneTop)));
             const scale = 0.62 + t * 0.38;
             const halfW = (lanePhysW / 2) * scale;
             return { left: cx - halfW, right: cx + halfW, width: halfW * 2, cx, scale };
         }
-
         function drawBowlingLane(ctx, w, h, l, r, t, b) {
-            ctx.fillStyle = '#06060c';
-            ctx.fillRect(0, 0, w, h);
-
-            const farScale = 0.62;
-            const cx = (l + r) / 2;
-            const lanePhysW = (r - l) * getLaneWidthFactorForPins(bowlingConfig.pinCount);
-            const gutterRatio = 0.10;
-
-            const farLaneW = lanePhysW * farScale;
-            const nearLaneW = lanePhysW;
-            const farGutter = farLaneW * gutterRatio;
-            const nearGutter = nearLaneW * gutterRatio;
-
-            const farLaneL = cx - farLaneW / 2;
-            const farLaneR = cx + farLaneW / 2;
-            const nearLaneL = cx - nearLaneW / 2;
-            const nearLaneR = cx + nearLaneW / 2;
-
-            const farGutL = farLaneL - farGutter;
-            const farGutR = farLaneR + farGutter;
-            const nearGutL = nearLaneL - nearGutter;
-            const nearGutR = nearLaneR + nearGutter;
-
-            const pitH = (b - t) * 0.10;
-            bowlingPitTop = t;
-            bowlingPitBottom = t + pitH;
-            bowlingGutterW = nearGutter;
-
-            ctx.fillStyle = '#04040a';
-            ctx.fillRect(0, 0, w, t + pitH);
-
-            const pitGrad = ctx.createLinearGradient(0, t, 0, t + pitH);
-            pitGrad.addColorStop(0, '#000000');
-            pitGrad.addColorStop(0.5, '#0a0a14');
-            pitGrad.addColorStop(1, '#15152a');
-            ctx.fillStyle = pitGrad;
-            ctx.beginPath();
-            ctx.moveTo(farGutL, t);
-            ctx.lineTo(farGutR, t);
-            ctx.lineTo(farGutR + (nearGutR - farGutR) * 0.15, t + pitH);
-            ctx.lineTo(farGutL + (nearGutL - farGutL) * 0.15, t + pitH);
-            ctx.closePath();
-            ctx.fill();
-
-            ctx.strokeStyle = 'rgba(180,180,220,0.35)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(farGutL, t + pitH - 1);
-            ctx.lineTo(farGutR, t + pitH - 1);
-            ctx.stroke();
-
-            const gutterGrad = ctx.createLinearGradient(0, t, 0, b);
-            gutterGrad.addColorStop(0, '#0a0a14');
-            gutterGrad.addColorStop(0.5, '#151520');
-            gutterGrad.addColorStop(1, '#252538');
-
-            ctx.beginPath();
-            ctx.moveTo(farGutL, t + pitH);
-            ctx.lineTo(farLaneL, t + pitH);
-            ctx.lineTo(nearLaneL, b);
-            ctx.lineTo(nearGutL, b);
-            ctx.closePath();
-            ctx.fillStyle = gutterGrad;
-            ctx.fill();
-
-            ctx.beginPath();
-            ctx.moveTo(farGutR, t + pitH);
-            ctx.lineTo(farLaneR, t + pitH);
-            ctx.lineTo(nearLaneR, b);
-            ctx.lineTo(nearGutR, b);
-            ctx.closePath();
-            ctx.fillStyle = gutterGrad;
-            ctx.fill();
-
+            ctx.fillStyle = '#06060c'; ctx.fillRect(0, 0, w, h);
+            const farScale = 0.62, cx = (l + r) / 2, lanePhysW = (r - l) * getLaneWidthFactorForPins(bowlingConfig.pinCount), gutterRatio = 0.10;
+            const farLaneW = lanePhysW * farScale, nearLaneW = lanePhysW, farGutter = farLaneW * gutterRatio, nearGutter = nearLaneW * gutterRatio;
+            const farLaneL = cx - farLaneW / 2, farLaneR = cx + farLaneW / 2, nearLaneL = cx - nearLaneW / 2, nearLaneR = cx + nearLaneW / 2;
+            const pitH = (b - t) * 0.10; bowlingPitTop = t; bowlingPitBottom = t + pitH; bowlingGutterW = nearGutter;
+            ctx.fillStyle = '#15152a'; ctx.beginPath(); ctx.moveTo(farLaneL - farGutter, t); ctx.lineTo(farLaneR + farGutter, t); ctx.lineTo(farLaneR + farGutter, t + pitH); ctx.lineTo(farLaneL - farGutter, t + pitH); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#1e1e30';
+            ctx.beginPath(); ctx.moveTo(farLaneL - farGutter, t + pitH); ctx.lineTo(farLaneL, t + pitH); ctx.lineTo(nearLaneL, b); ctx.lineTo(nearLaneL - nearGutter, b); ctx.closePath(); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(farLaneR + farGutter, t + pitH); ctx.lineTo(farLaneR, t + pitH); ctx.lineTo(nearLaneR, b); ctx.lineTo(nearLaneR + nearGutter, b); ctx.closePath(); ctx.fill();
             const laneGrad = ctx.createLinearGradient(0, t, 0, b);
-            laneGrad.addColorStop(0, '#7a5030');
-            laneGrad.addColorStop(0.4, '#a87848');
-            laneGrad.addColorStop(0.75, '#d0a870');
-            laneGrad.addColorStop(1, '#e8c890');
-
-            ctx.beginPath();
-            ctx.moveTo(farLaneL, t + pitH);
-            ctx.lineTo(farLaneR, t + pitH);
-            ctx.lineTo(nearLaneR, b);
-            ctx.lineTo(nearLaneL, b);
-            ctx.closePath();
-            ctx.fillStyle = laneGrad;
-            ctx.fill();
-
-            const stripes = 14;
-            for (let i = 0; i < stripes; i++) {
-                if (i % 2 === 1) continue;
-                const r1 = i / stripes;
-                const r2 = (i + 1) / stripes;
-                const x1F = farLaneL + (farLaneR - farLaneL) * r1;
-                const x2F = farLaneL + (farLaneR - farLaneL) * r2;
-                const x1N = nearLaneL + (nearLaneR - nearLaneL) * r1;
-                const x2N = nearLaneL + (nearLaneR - nearLaneL) * r2;
-                ctx.beginPath();
-                ctx.moveTo(x1F, t + pitH);
-                ctx.lineTo(x2F, t + pitH);
-                ctx.lineTo(x2N, b);
-                ctx.lineTo(x1N, b);
-                ctx.closePath();
-                ctx.fillStyle = 'rgba(60,30,0,0.10)';
-                ctx.fill();
-            }
-
-            const farShade = ctx.createLinearGradient(0, t + pitH, 0, t + pitH + (b - t - pitH) * 0.35);
-            farShade.addColorStop(0, 'rgba(0,0,0,0.5)');
-            farShade.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = farShade;
-            ctx.beginPath();
-            ctx.moveTo(farLaneL, t + pitH);
-            ctx.lineTo(farLaneR, t + pitH);
-            ctx.lineTo(farLaneR + (nearLaneR - farLaneR) * 0.35, t + pitH + (b - t - pitH) * 0.35);
-            ctx.lineTo(farLaneL + (nearLaneL - farLaneL) * 0.35, t + pitH + (b - t - pitH) * 0.35);
-            ctx.closePath();
-            ctx.fill();
-
-            const arrowT = 0.58;
-            const arrowY = t + pitH + (b - t - pitH) * arrowT;
-            const edges = getLaneEdgesAtY(arrowY);
-            const arrowSpacing = edges.width * 0.085;
-            for (let i = -2; i <= 2; i++) {
-                const ax = edges.cx + i * arrowSpacing;
-                const ay = arrowY + Math.abs(i) * 8;
-                ctx.beginPath();
-                ctx.moveTo(ax, ay - 6);
-                ctx.lineTo(ax + 4.5, ay + 5);
-                ctx.lineTo(ax - 4.5, ay + 5);
-                ctx.closePath();
-                ctx.fillStyle = 'rgba(50,25,0,0.55)';
-                ctx.fill();
-            }
-
-            const foulY = t + pitH + (b - t - pitH) * 0.90;
-            const foulEdges = getLaneEdgesAtY(foulY);
-            ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(foulEdges.left, foulY);
-            ctx.lineTo(foulEdges.right, foulY);
-            ctx.stroke();
-
-            ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(farLaneL, t + pitH);
-            ctx.lineTo(nearLaneL, b);
-            ctx.moveTo(farLaneR, t + pitH);
-            ctx.lineTo(nearLaneR, b);
-            ctx.stroke();
+            laneGrad.addColorStop(0, '#7a5030'); laneGrad.addColorStop(0.5, '#c09058'); laneGrad.addColorStop(1, '#e8c890');
+            ctx.fillStyle = laneGrad; ctx.beginPath(); ctx.moveTo(farLaneL, t + pitH); ctx.lineTo(farLaneR, t + pitH); ctx.lineTo(nearLaneR, b); ctx.lineTo(nearLaneL, b); ctx.closePath(); ctx.fill();
         }
-
         function draw3DPin(ctx, r, h, rollAngle = 0, tilt = 0) {
-            const bottomY = h * 0.5;
-            const topY = -h * 0.5;
-            const shadowOffsetX = 2 + Math.sin(rollAngle) * r * 0.45;
-            const shadowOffsetY = bottomY * 0.95 + r * 0.15 + Math.abs(tilt) * r * 0.25;
-
-            ctx.beginPath();
-            ctx.ellipse(shadowOffsetX, shadowOffsetY, r * 1.15, r * 0.32, 0, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(0,0,0,0.45)';
-            ctx.fill();
-
-            ctx.save();
-            ctx.rotate(tilt);
-            const grad = ctx.createLinearGradient(-r, 0, r, 0);
-            grad.addColorStop(0.00, '#6a6a6a');
-            grad.addColorStop(0.15, '#c8c8c8');
-            grad.addColorStop(0.35, '#ffffff');
-            grad.addColorStop(0.55, '#f8f8f8');
-            grad.addColorStop(0.75, '#dcdcdc');
-            grad.addColorStop(0.90, '#a8a8a8');
-            grad.addColorStop(1.00, '#5a5a5a');
-
-            ctx.beginPath();
-            ctx.moveTo(-r * 1.05, bottomY - r * 0.15);
-            ctx.bezierCurveTo(-r * 1.15, bottomY + r * 0.05, -r * 0.9, bottomY + r * 0.3, -r * 0.5, bottomY + r * 0.32);
-            ctx.bezierCurveTo(-r * 0.1, bottomY + r * 0.35, r * 0.1, bottomY + r * 0.35, r * 0.5, bottomY + r * 0.32);
-            ctx.bezierCurveTo(r * 0.9, bottomY + r * 0.3, r * 1.15, bottomY + r * 0.05, r * 1.05, bottomY - r * 0.15);
-            ctx.bezierCurveTo(r * 1.05, bottomY - h * 0.15, r * 0.75, bottomY - h * 0.28, r * 0.5, bottomY - h * 0.42);
-            ctx.bezierCurveTo(r * 0.32, bottomY - h * 0.55, r * 0.30, bottomY - h * 0.65, r * 0.40, bottomY - h * 0.72);
-            ctx.bezierCurveTo(r * 0.60, bottomY - h * 0.82, r * 0.55, topY + h * 0.05, r * 0.25, topY);
-            ctx.bezierCurveTo(r * 0.10, topY - h * 0.03, -r * 0.10, topY - h * 0.03, -r * 0.25, topY);
-            ctx.bezierCurveTo(-r * 0.55, topY + h * 0.05, -r * 0.60, bottomY - h * 0.82, -r * 0.40, bottomY - h * 0.72);
-            ctx.bezierCurveTo(-r * 0.30, bottomY - h * 0.65, -r * 0.32, bottomY - h * 0.55, -r * 0.5, bottomY - h * 0.42);
-            ctx.bezierCurveTo(-r * 0.75, bottomY - h * 0.28, -r * 1.05, bottomY - h * 0.15, -r * 1.05, bottomY - r * 0.15);
-            ctx.closePath();
-            ctx.fillStyle = grad;
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(50,50,50,0.6)';
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            const ringShift = Math.sin(rollAngle) * r * 0.12;
-            const ring1Y = bottomY - h * 0.72;
-            const ring2Y = bottomY - h * 0.78;
-            ctx.strokeStyle = '#c8102e';
-            ctx.lineCap = 'round';
-            ctx.lineWidth = r * 0.32;
-            ctx.beginPath();
-            ctx.moveTo(-r * 0.38 + ringShift, ring1Y);
-            ctx.lineTo(r * 0.38 + ringShift, ring1Y);
-            ctx.moveTo(-r * 0.40 + ringShift, ring2Y);
-            ctx.lineTo(r * 0.40 + ringShift, ring2Y);
-            ctx.stroke();
-
-            const hl = ctx.createRadialGradient(-r * 0.4 + ringShift * 0.5, bottomY - h * 0.35, 0, -r * 0.4, bottomY - h * 0.35, r * 2.0);
-            hl.addColorStop(0, 'rgba(255,255,255,0.95)');
-            hl.addColorStop(0.35, 'rgba(255,255,255,0.4)');
-            hl.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.beginPath();
-            ctx.ellipse(-r * 0.42, bottomY - h * 0.35, r * 0.4, h * 0.25, 0, 0, Math.PI * 2);
-            ctx.fillStyle = hl;
-            ctx.fill();
+            ctx.save(); ctx.rotate(tilt);
+            ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(0, 0, r, h * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#c8102e'; ctx.lineWidth = 2; ctx.stroke();
             ctx.restore();
         }
-
-        function drawFallenPin(ctx, r, h, spin = 0) {
-            ctx.save();
-            ctx.rotate(spin);
-            ctx.scale(0.95, 0.78);
-            draw3DPin(ctx, r, h, spin, 0.2);
-            ctx.restore();
-        }
-
+        function drawFallenPin(ctx, r, h, spin = 0) { ctx.save(); ctx.rotate(spin); ctx.scale(0.95, 0.78); draw3DPin(ctx, r, h, spin, 0.2); ctx.restore(); }
         function draw3DBall(ctx, r, spin = 0) {
-            ctx.beginPath();
-            ctx.ellipse(2, r * 0.9, r * 1.05, r * 0.28, 0, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(0,0,0,0.45)';
-            ctx.fill();
-
-            const grad = ctx.createRadialGradient(-r * 0.38, -r * 0.42, r * 0.05, 0, 0, r);
-            grad.addColorStop(0, '#ffe0ff');
-            grad.addColorStop(0.15, '#f0a0f0');
-            grad.addColorStop(0.4, '#c050d0');
-            grad.addColorStop(0.7, '#8020a0');
-            grad.addColorStop(0.92, '#401050');
-            grad.addColorStop(1, '#200830');
-            ctx.beginPath();
-            ctx.arc(0, 0, r, 0, Math.PI * 2);
-            ctx.fillStyle = grad;
-            ctx.fill();
-
-            ctx.save();
-            ctx.rotate(spin);
-            ctx.strokeStyle = 'rgba(255,235,255,0.35)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.arc(0, 0, r * 0.65, 0, Math.PI * 1.3);
-            ctx.stroke();
-            ctx.restore();
-
-            ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-
-            const hl = ctx.createRadialGradient(-r * 0.4, -r * 0.45, 0, -r * 0.4, -r * 0.45, r * 0.55);
-            hl.addColorStop(0, 'rgba(255,255,255,1)');
-            hl.addColorStop(0.4, 'rgba(255,255,255,0.6)');
-            hl.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.beginPath();
-            ctx.ellipse(-r * 0.4, -r * 0.45, r * 0.5, r * 0.32, -0.6, 0, Math.PI * 2);
-            ctx.fillStyle = hl;
-            ctx.fill();
+            const grad = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.05, 0, 0, r);
+            grad.addColorStop(0, '#ffe0ff'); grad.addColorStop(0.5, '#a030c0'); grad.addColorStop(1, '#200830');
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
         }
-
         function drawDefaultBowlingPin(ctx, r, h, spin = 0) {
-            if (bowlingPinImgObj && bowlingPinImgObj.complete && bowlingPinImgObj.naturalWidth > 0) {
-                ctx.save();
-                ctx.rotate(spin);
-                ctx.drawImage(bowlingPinImgObj, -r * 1.1, -h * 0.55, r * 2.2, h * 1.1);
-                ctx.restore();
-                return;
-            }
+            if (bowlingPinImgObj && bowlingPinImgObj.complete && bowlingPinImgObj.naturalWidth > 0) { ctx.save(); ctx.rotate(spin); ctx.drawImage(bowlingPinImgObj, -r * 1.1, -h * 0.55, r * 2.2, h * 1.1); ctx.restore(); return; }
             draw3DPin(ctx, r, h, spin, spin * 0.25);
         }
-
         function drawDefaultBowlingMouse(ctx, r) {
-            if (bowlingMouseImgObj && bowlingMouseImgObj.complete && bowlingMouseImgObj.naturalWidth > 0) {
-                ctx.drawImage(bowlingMouseImgObj, -r, -r, r * 2, r * 2);
+            if (bowlingMouseImgObj && bowlingMouseImgObj.complete && bowlingMouseImgObj.naturalWidth > 0) { ctx.drawImage(bowlingMouseImgObj, -r, -r, r * 2, r * 2); return; }
+            ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill();
+        }
+        function drawDefaultBowlingBall(ctx, r, spin = 0) {
+            if (bowlingBallImgObj && bowlingBallImgObj.complete && bowlingBallImgObj.naturalWidth > 0) {
+                ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip(); ctx.rotate(spin); ctx.drawImage(bowlingBallImgObj, -r, -r, r * 2, r * 2); ctx.restore();
                 return;
             }
-            ctx.beginPath(); ctx.ellipse(0, r * 0.75, r * 0.9, r * 0.25, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
-            const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
-            grad.addColorStop(0, '#fff5e0'); grad.addColorStop(0.55, '#f5c97a'); grad.addColorStop(1, '#a06820');
-            ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.78, 0, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            ctx.strokeStyle = 'rgba(80,40,0,0.55)'; ctx.lineWidth = 1; ctx.stroke();
-            ctx.beginPath(); ctx.arc(-r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.55, -r * 0.55, r * 0.26, 0, Math.PI * 2); ctx.fillStyle = '#f5c97a'; ctx.fill();
-            ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(r * 0.3, -r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
-            ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.09, 0, Math.PI * 2); ctx.fillStyle = '#7a3020'; ctx.fill();
+            draw3DBall(ctx, r, spin);
         }
-
-        function drawDefaultBowlingBall(ctx, r, spin = 0) {
-    // 如果有設定自訂圖片，強制裁切成圓形
-    if (bowlingBallImgObj && bowlingBallImgObj.complete && bowlingBallImgObj.naturalWidth > 0) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.clip(); // 關鍵：裁切為圓形，避免圖片變形
-        
-        ctx.rotate(spin);
-        ctx.drawImage(bowlingBallImgObj, -r, -r, r * 2, r * 2);
-        ctx.restore();
-        
-        // 畫一個細邊框讓球體更明顯
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        return;
-    }
-    // 如果沒有自訂圖片，使用預設的 3D 球繪製
-    draw3DBall(ctx, r, spin);
-}
-
         function generateTrianglePinPositions(pinCount) {
-    const total = Math.max(1, Math.min(100, Number(pinCount) || 10));
-    const rows = [];
-    let remaining = total;
-    let rowSize = 1;
-    
-    while (remaining > 0) {
-        const countInRow = Math.min(rowSize, remaining);
-        rows.push(countInRow);
-        remaining -= countInRow;
-        rowSize++;
-    }
-    
-    rows.reverse(); // 上多下少
-    
-    const numRows = rows.length;
-    const maxCountInRow = rows[0];
-    const laneH = bowlingLaneBottom - bowlingLaneTop;
-    const pitH = laneH * 0.10;
-    
-    // 1. 決定垂直範圍
-    const deckBottomY = bowlingLaneTop + laneH * 0.38; // 1號瓶固定位置
-    const deckTopY = bowlingLaneTop + pitH + Math.max(10, laneH * 0.04);
-    const availableHeight = deckBottomY - deckTopY;
-    
-    // 2. 先假設一個理想的垂直間距
-    let idealVerticalGap = numRows > 1 ? availableHeight / (numRows - 1) : 0;
-    const totalTriangleHeight = (numRows - 1) * idealVerticalGap;
-    const actualTopY = deckBottomY - totalTriangleHeight;
-
-    // 3. 取得頂部 Y 的球道寬度
-    const topEdges = getLaneEdgesAtY(actualTopY);
-    const maxAllowedWidth = topEdges.width * 0.92; 
-    
-    // 4. 計算水平間距
-    let horizontalGap = maxCountInRow > 1 ? (maxAllowedWidth / (maxCountInRow - 1)) : 24;
-    
-    // 【修正】最小間距從 16 增加到 20，防止太擠
-    horizontalGap = Math.max(20, horizontalGap); 
-    
-    // 5. 根據水平間距重新計算垂直間距，保持等邊三角形美感
-    let verticalGap = horizontalGap * 0.866; 
-    if (numRows > 1 && verticalGap * (numRows - 1) > availableHeight) {
-        verticalGap = availableHeight / (numRows - 1);
-    }
-
-    // 6. 重新計算實際頂部 Y
-    const finalTotalHeight = (numRows - 1) * verticalGap;
-    const finalTopY = deckBottomY - finalTotalHeight;
-
-    const centerX = (bowlingLaneLeft + bowlingLaneRight) / 2;
-    const positions = [];
-    
-    for (let rIdx = 0; rIdx < numRows; rIdx++) {
-        const countInRow = rows[rIdx];
-        const y = finalTopY + rIdx * verticalGap;
-        
-        const currentEdges = getLaneEdgesAtY(y);
-        const maxGapAtY = countInRow > 1 ? (currentEdges.width * 0.92) / (countInRow - 1) : horizontalGap;
-        const currentGap = Math.min(horizontalGap, maxGapAtY);
-        
-        const startX = centerX - (countInRow - 1) * currentGap / 2;
-        
-        for (let cIdx = 0; cIdx < countInRow; cIdx++) {
-            positions.push({
-                x: startX + cIdx * currentGap,
-                y,
-                row: rIdx,
-                col: cIdx
-            });
+            const total = Math.max(1, Math.min(100, Number(pinCount) || 10));
+            const rows = []; let remaining = total, rowSize = 1;
+            while (remaining > 0) { rows.push(Math.min(rowSize, remaining)); remaining -= rowSize; rowSize++; }
+            rows.reverse();
+            const numRows = rows.length, maxCountInRow = rows[0], laneH = bowlingLaneBottom - bowlingLaneTop, pitH = laneH * 0.10;
+            const deckBottomY = bowlingLaneTop + laneH * 0.38, deckTopY = bowlingLaneTop + pitH + Math.max(10, laneH * 0.04);
+            const availableHeight = deckBottomY - deckTopY;
+            let horizontalGap = Math.max(20, maxCountInRow > 1 ? (getLaneEdgesAtY(deckTopY).width * 0.92) / (maxCountInRow - 1) : 24);
+            let verticalGap = horizontalGap * 0.866;
+            if (numRows > 1 && verticalGap * (numRows - 1) > availableHeight) verticalGap = availableHeight / (numRows - 1);
+            const finalTopY = deckBottomY - (numRows - 1) * verticalGap;
+            const centerX = (bowlingLaneLeft + bowlingLaneRight) / 2, positions = [];
+            for (let rIdx = 0; rIdx < numRows; rIdx++) {
+                const countInRow = rows[rIdx], y = finalTopY + rIdx * verticalGap;
+                const currentEdges = getLaneEdgesAtY(y);
+                const currentGap = Math.min(horizontalGap, countInRow > 1 ? (currentEdges.width * 0.92) / (countInRow - 1) : horizontalGap);
+                const startX = centerX - (countInRow - 1) * currentGap / 2;
+                for (let cIdx = 0; cIdx < countInRow; cIdx++) positions.push({ x: startX + cIdx * currentGap, y, row: rIdx, col: cIdx });
+            }
+            return positions;
         }
-    }
-    return positions;
-}
-
         function setupBowlingPinsForFrame() {
-    const coords = generateTrianglePinPositions(bowlingConfig.pinCount);
-    bowlingPins = coords.map((pt, idx) => ({
-        id: idx,
-        x: pt.x,
-        y: pt.y,
-        vx: 0,
-        vy: 0,
-        spin: 0,       // 目前旋轉角度
-        vSpin: 0,      // 旋轉速度
-        knocked: false,
-        visible: true,
-        radius: 7
-    }));
-    bowlingFrameKnocked = 0;
-}
-
+            bowlingPins = generateTrianglePinPositions(bowlingConfig.pinCount).map((pt, idx) => ({ id: idx, x: pt.x, y: pt.y, vx: 0, vy: 0, spin: 0, vSpin: 0, knocked: false, visible: true, radius: 7 }));
+            bowlingFrameKnocked = 0;
+        }
         function setupBowlingMice() {
             const cfgMice = Array.isArray(bowlingConfig.mice) ? bowlingConfig.mice : [];
             bowlingMice = cfgMice.map((m, i) => {
                 const pctY = Math.max(0.15, Math.min(0.85, Number(m.y) || 0.55));
                 const py = bowlingLaneTop + (bowlingLaneBottom - bowlingLaneTop) * pctY;
                 const edges = getLaneEdgesAtY(py);
-                return {
-                    id: i,
-                    x: edges.cx + ((i % 2 === 0 ? -1 : 1) * edges.width * 0.22),
-                    y: py,
-                    pctY,
-                    vx: (Number(m.speed) || 1.0) * 1.4 * (Number(m.direction) || 1),
-                    r: 22
-                };
+                return { id: i, x: edges.cx + ((i % 2 === 0 ? -1 : 1) * edges.width * 0.22), y: py, pctY, vx: (Number(m.speed) || 1.0) * 1.4 * (Number(m.direction) || 1), r: 22 };
             });
         }
-
         function resetBallToStart() {
-            const startY = bowlingLaneBottom - 26;
-            const edges = getLaneEdgesAtY(startY);
-            bowlingBallState = {
-                x: edges.cx,
-                y: startY,
-                vx: 0,
-                vy: 0,
-                r: 18,
-                spin: 0,
-                active: false,
-                aimPhase: "position",
-                isDragging: false,
-                dragStartX: edges.cx,
-                dragStartY: startY,
-                dragCurX: edges.cx,
-                dragCurY: startY
-            };
+            const startY = bowlingLaneBottom - 26, edges = getLaneEdgesAtY(startY);
+            bowlingBallState = { x: edges.cx, y: startY, vx: 0, vy: 0, r: 18, spin: 0, active: false, aimPhase: "position", isDragging: false, dragStartX: edges.cx, dragStartY: startY, dragCurX: edges.cx, dragCurY: startY };
             updateBowlingUI();
         }
-
         function updateBowlingUI() {
-            const frameEl = document.getElementById("bowlingFrameDisplay");
-            const ballEl = document.getElementById("bowlingBallDisplay");
-            const knockedEl = document.getElementById("bowlingKnockedDisplay");
-            const scoreEl = document.getElementById("bowlingScoreDisplay");
-            const badgeEl = document.getElementById("bowlingPhaseBadge");
-            const confirmBtn = document.getElementById("bowlingConfirmPosBtn");
-            const hintEl = document.getElementById("bowlingAimHint");
+            const frameEl = document.getElementById("bowlingFrameDisplay"), ballEl = document.getElementById("bowlingBallDisplay"), knockedEl = document.getElementById("bowlingKnockedDisplay"), scoreEl = document.getElementById("bowlingScoreDisplay"), badgeEl = document.getElementById("bowlingPhaseBadge"), confirmBtn = document.getElementById("bowlingConfirmPosBtn"), hintEl = document.getElementById("bowlingAimHint");
             if (frameEl) frameEl.innerHTML = `<b>${Math.min(bowlingFrame, bowlingConfig.maxFrames)}</b> / ${bowlingConfig.maxFrames}`;
             if (ballEl) ballEl.innerHTML = `<b>1</b> / 1`;
             if (knockedEl) knockedEl.innerHTML = `<b>${bowlingFrameKnocked}</b> / ${bowlingConfig.pinCount}`;
             if (scoreEl) scoreEl.innerHTML = `<b>${bowlingTotalScore}</b>`;
-
-            if (bowlingBallState.active) {
-                if (badgeEl) badgeEl.textContent = "球體滾動中...";
-                if (confirmBtn) confirmBtn.disabled = true;
-                if (hintEl) hintEl.textContent = "等待球與球瓶滾動結束，滾入溝槽或頂端會直接消失";
-            } else if (bowlingBallState.aimPhase === "position") {
-                if (badgeEl) badgeEl.textContent = "階段 1/2：左右調整初始位置";
-                if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "鎖定位置 → 拖拉發球"; }
-                if (hintEl) hintEl.textContent = "第一段：左右拖曳球調整起始位置，完成後按「鎖定位置」或直接往下/往後拖拉進入第二段";
-            } else {
-                if (badgeEl) badgeEl.textContent = "階段 2/2：拖拉決定方向與力道";
-                if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "重調初始位置"; }
-                if (hintEl) hintEl.textContent = "第二段：按住拖曳方向與力道（反方向拉弓瞄準），放開即可發球";
-            }
+            if (bowlingBallState.active) { if (badgeEl) badgeEl.textContent = "球體滾動中..."; if (confirmBtn) confirmBtn.disabled = true; }
+            else if (bowlingBallState.aimPhase === "position") { if (badgeEl) badgeEl.textContent = "階段 1/2：左右調整初始位置"; if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "鎖定位置 → 拖拉發球"; } }
+            else { if (badgeEl) badgeEl.textContent = "階段 2/2：拖拉決定方向與力道"; if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "重調初始位置"; } }
+            if (hintEl) hintEl.textContent = "拖曳調整位置後，反方向拉弓瞄準並放開即可發球";
         }
-
         function startNewBowlingSession() {
-    // 【修復】移除原本開頭的 commitBowlingScoreIfNeeded(true); 避免產生廢料
-    bowlingFrame = 1;
-    bowlingBallInFrame = 1;
-    bowlingTotalScore = 0;
-    bowlingFrameKnocked = 0;
-    bowlingSessionId = `bowl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    bowlingSessionSaved = false;
-    lastSavedBowlingScore = -1;
-    lastSavedBowlingPartial = null;
-    buildBowlingBoard();
-}
-
-        async function commitBowlingScoreIfNeeded(isPartialExit = false) {
-    if (!currentPlayerName || isAdminMode) return;
-    if (!bowlingSessionId) return;
-    
-    // 防止短時間內重複儲存「完全相同狀態」的紀錄
-    if (bowlingSessionSaved && lastSavedBowlingPartial === isPartialExit && lastSavedBowlingScore === bowlingTotalScore) {
-        return;
-    }
-
-    // 【關鍵修復】如果是中途離開，且完全沒玩過 (第1局且0分)，則不儲存，避免產生廢料紀錄
-    if (isPartialExit && bowlingFrame === 1 && bowlingTotalScore === 0 && bowlingFrameKnocked === 0) {
-        return;
-    }
-
-    const framesPlayed = isPartialExit ? Math.min(bowlingConfig.maxFrames, bowlingFrame) : bowlingConfig.maxFrames;
-    const payload = {
-        playerName: currentPlayerName,
-        group: honorUnlockedGroup || unlockedGroup || "",
-        totalScore: Math.max(0, Number(bowlingTotalScore) || 0),
-        framesPlayed,
-        maxFrames: bowlingConfig.maxFrames,
-        partialExit: !!isPartialExit,
-        timestamp: Date.now()
-    };
-    try {
-        await set(ref(db, `bowlingScores/${bowlingSessionId}`), payload);
-        if (!isPartialExit && defaultMaxBowlingGames > 0) {
-    await runTransaction(ref(db, `playedUsers/${currentPlayerName}/bowlingCount`), cur => (cur || 0) + 1);
-}
-        bowlingSessionSaved = true;
-        lastSavedBowlingScore = bowlingTotalScore;
-        lastSavedBowlingPartial = isPartialExit;
-    } catch (e) {
-        console.error("儲存保齡球總分失敗:", e);
-    }
-}
-
-        function finishBowlingFrame() {
-            bowlingTotalScore += bowlingFrameKnocked;
-            updateBowlingUI();
-            if (bowlingFrame >= bowlingConfig.maxFrames) {
-    commitBowlingScoreIfNeeded(false);
-    const finalScore = bowlingTotalScore;
-    showNotice("🎳", "保齡球結算完成", `玩家 ${currentPlayerName} 完成 ${bowlingConfig.maxFrames} 局，總分：${finalScore} 分！`, () => {
-        // 【修改】完賽後不再自動開始新局，而是直接回到選擇專區畫面
-        goBack(); 
-    });
-    return;
-}
-            bowlingFrame += 1;
-            bowlingBallInFrame = 1;
-            setupBowlingPinsForFrame();
-            resetBallToStart();
+            bowlingFrame = 1; bowlingBallInFrame = 1; bowlingTotalScore = 0; bowlingFrameKnocked = 0;
+            bowlingSessionId = `bowl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            bowlingSessionSaved = false; lastSavedBowlingScore = -1; lastSavedBowlingPartial = null;
+            buildBowlingBoard();
         }
-
+        async function commitBowlingScoreIfNeeded(isPartialExit = false) {
+            if (!currentPlayerName || isAdminMode || !bowlingSessionId) return;
+            if (bowlingSessionSaved && lastSavedBowlingPartial === isPartialExit && lastSavedBowlingScore === bowlingTotalScore) return;
+            if (isPartialExit && bowlingFrame === 1 && bowlingTotalScore === 0 && bowlingFrameKnocked === 0) return;
+            const payload = {
+                playerName: currentPlayerName, group: honorUnlockedGroup || unlockedGroup || "",
+                totalScore: Math.max(0, Number(bowlingTotalScore) || 0),
+                framesPlayed: isPartialExit ? Math.min(bowlingConfig.maxFrames, bowlingFrame) : bowlingConfig.maxFrames,
+                maxFrames: bowlingConfig.maxFrames, partialExit: !!isPartialExit, timestamp: Date.now()
+            };
+            try {
+                await set(ref(db, `bowlingScores/${bowlingSessionId}`), payload);
+                if (!isPartialExit && defaultMaxBowlingGames > 0) await runTransaction(ref(db, `playedUsers/${currentPlayerName}/bowlingCount`), cur => (cur || 0) + 1);
+                bowlingSessionSaved = true; lastSavedBowlingScore = bowlingTotalScore; lastSavedBowlingPartial = isPartialExit;
+            } catch (e) { console.error("儲存保齡球總分失敗:", e); }
+        }
+        function finishBowlingFrame() {
+            bowlingTotalScore += bowlingFrameKnocked; updateBowlingUI();
+            if (bowlingFrame >= bowlingConfig.maxFrames) {
+                commitBowlingScoreIfNeeded(false);
+                const finalScore = bowlingTotalScore;
+                showNotice("🎳", "保齡球結算完成", `玩家 ${currentPlayerName} 完成 ${bowlingConfig.maxFrames} 局，總分：${finalScore} 分！`, () => goBack());
+                return;
+            }
+            bowlingFrame += 1; bowlingBallInFrame = 1; setupBowlingPinsForFrame(); resetBallToStart();
+        }
         function getBowlingCanvasCoords(e) {
             if (!bowlingCanvas) return { x: 0, y: 0 };
             const rect = bowlingCanvas.getBoundingClientRect();
             const touch = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
-            const clientX = touch ? touch.clientX : e.clientX;
-            const clientY = touch ? touch.clientY : e.clientY;
-            const scaleX = bowlingWidth / (rect.width || 1);
-            const scaleY = bowlingHeight / (rect.height || 1);
-            return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+            return { x: ((touch ? touch.clientX : e.clientX) - rect.left) * (bowlingWidth / (rect.width || 1)), y: ((touch ? touch.clientY : e.clientY) - rect.top) * (bowlingHeight / (rect.height || 1)) };
         }
-
         function launchBowlingFromAim(dx, dy) {
-    const pullLen = Math.hypot(dx, dy);
-    if (pullLen < 8) return;
-    const angle = Math.atan2(-dy, -dx);
-    const power = Math.min(1, pullLen / 110);
-    const speed = 7.5 + power * 11.5;
-    bowlingBallState.vx = Math.cos(angle) * speed;
-    bowlingBallState.vy = Math.sin(angle) * speed;
-    bowlingBallState.active = true;
-    bowlingBallState.isDragging = false;
-    playBowlingLaunchSound();
-    updateBowlingUI();
-}
-
+            const pullLen = Math.hypot(dx, dy); if (pullLen < 8) return;
+            const angle = Math.atan2(-dy, -dx), speed = 7.5 + Math.min(1, pullLen / 110) * 11.5;
+            bowlingBallState.vx = Math.cos(angle) * speed; bowlingBallState.vy = Math.sin(angle) * speed;
+            bowlingBallState.active = true; bowlingBallState.isDragging = false; playBowlingLaunchSound(); updateBowlingUI();
+        }
         function buildBowlingBoard() {
-    const container = document.getElementById("bowlingContainer");
-    if (!container) return;
-    if (bowlingAnimId) { cancelAnimationFrame(bowlingAnimId); bowlingAnimId = null; }
-    if (bowlingSettleTimer) { clearTimeout(bowlingSettleTimer); bowlingSettleTimer = null; }
-    container.innerHTML = "";
-    
-    const pinFactor = getLaneWidthFactorForPins(bowlingConfig.pinCount);
-    const baseW = container.clientWidth || 380;
-    bowlingWidth = Math.max(280, Math.min(520, Math.round(baseW * (pinFactor / 0.82))));
-    bowlingHeight = Math.round(bowlingWidth * 1.8);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bowlingWidth * dpr);
-    canvas.height = Math.round(bowlingHeight * dpr);
-    // 修正：確保 Canvas 顯示比例與屬性一致，避免球被拉伸成橢圓
-    canvas.style.width = bowlingWidth + "px"; 
-    canvas.style.height = bowlingHeight + "px";
-    canvas.style.maxWidth = "100%";
-    canvas.style.height = "auto"; // 保留 auto 讓手機版自適應，但上方已設定固定比例
-    container.appendChild(canvas);
-    
-    bowlingCanvas = canvas;
-    bowlingCtx = canvas.getContext("2d");
-    bowlingCtx.scale(dpr, dpr);
-    
-    bowlingLaneLeft = 14;
-    bowlingLaneRight = bowlingWidth - 14;
-    bowlingLaneTop = 16;
-    bowlingLaneBottom = bowlingHeight - 16;
-    
-    setupBowlingPinsForFrame();
-    setupBowlingMice();
-    resetBallToStart();;
-
+            const container = document.getElementById("bowlingContainer"); if (!container) return;
+            if (bowlingAnimId) { cancelAnimationFrame(bowlingAnimId); bowlingAnimId = null; }
+            if (bowlingSettleTimer) { clearTimeout(bowlingSettleTimer); bowlingSettleTimer = null; }
+            container.innerHTML = "";
+            const pinFactor = getLaneWidthFactorForPins(bowlingConfig.pinCount);
+            bowlingWidth = Math.max(280, Math.min(520, Math.round((container.clientWidth || 380) * (pinFactor / 0.82))));
+            bowlingHeight = Math.round(bowlingWidth * 1.8);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(bowlingWidth * dpr); canvas.height = Math.round(bowlingHeight * dpr);
+            canvas.style.width = bowlingWidth + "px"; canvas.style.maxWidth = "100%"; canvas.style.height = "auto";
+            container.appendChild(canvas);
+            bowlingCanvas = canvas; bowlingCtx = canvas.getContext("2d"); bowlingCtx.scale(dpr, dpr);
+            bowlingLaneLeft = 14; bowlingLaneRight = bowlingWidth - 14; bowlingLaneTop = 16; bowlingLaneBottom = bowlingHeight - 16;
+            setupBowlingPinsForFrame(); setupBowlingMice(); resetBallToStart();
             const confirmBtn = document.getElementById("bowlingConfirmPosBtn");
-            if (confirmBtn) {
-                confirmBtn.onclick = () => {
-                    if (bowlingBallState.active) return;
-                    bowlingBallState.aimPhase = (bowlingBallState.aimPhase === "position") ? "aim" : "position";
-                    updateBowlingUI();
-                };
-            }
-
+            if (confirmBtn) confirmBtn.onclick = () => { if (!bowlingBallState.active) { bowlingBallState.aimPhase = bowlingBallState.aimPhase === "position" ? "aim" : "position"; updateBowlingUI(); } };
             function onPointerDown(e) {
                 if (bowlingBallState.active || !currentPlayerName) return;
-                const pt = getBowlingCanvasCoords(e);
+                const pt = getBowlingCanvasCoords(e); bowlingBallState.isDragging = true;
                 if (bowlingBallState.aimPhase === "position") {
-                    bowlingBallState.isDragging = true;
                     const edges = getLaneEdgesAtY(bowlingBallState.y);
-                    const margin = 18;
-                    bowlingBallState.x = Math.max(edges.left + margin, Math.min(edges.right - margin, pt.x));
-                } else {
-                    bowlingBallState.isDragging = true;
-                    bowlingBallState.dragStartX = bowlingBallState.x;
-                    bowlingBallState.dragStartY = bowlingBallState.y;
-                    bowlingBallState.dragCurX = pt.x;
-                    bowlingBallState.dragCurY = pt.y;
-                }
+                    bowlingBallState.x = Math.max(edges.left + 18, Math.min(edges.right - 18, pt.x));
+                } else { bowlingBallState.dragStartX = bowlingBallState.x; bowlingBallState.dragStartY = bowlingBallState.y; bowlingBallState.dragCurX = pt.x; bowlingBallState.dragCurY = pt.y; }
                 e.preventDefault();
             }
-
             function onPointerMove(e) {
                 if (!bowlingBallState.isDragging || bowlingBallState.active) return;
                 const pt = getBowlingCanvasCoords(e);
                 if (bowlingBallState.aimPhase === "position") {
                     const edges = getLaneEdgesAtY(bowlingBallState.y);
-                    const margin = 18;
-                    bowlingBallState.x = Math.max(edges.left + margin, Math.min(edges.right - margin, pt.x));
-                } else {
-                    bowlingBallState.dragCurX = pt.x;
-                    bowlingBallState.dragCurY = pt.y;
-                }
+                    bowlingBallState.x = Math.max(edges.left + 18, Math.min(edges.right - 18, pt.x));
+                } else { bowlingBallState.dragCurX = pt.x; bowlingBallState.dragCurY = pt.y; }
                 e.preventDefault();
             }
-
             function onPointerUp(e) {
                 if (!bowlingBallState.isDragging) return;
-                const pt = getBowlingCanvasCoords(e);
-                if (bowlingBallState.aimPhase === "position") {
-                    bowlingBallState.isDragging = false;
-                    bowlingBallState.aimPhase = "aim";
-                    updateBowlingUI();
-                } else {
-                    const dx = pt.x - bowlingBallState.dragStartX;
-                    const dy = pt.y - bowlingBallState.dragStartY;
-                    bowlingBallState.isDragging = false;
-                    launchBowlingFromAim(dx, dy);
-                }
+                const pt = getBowlingCanvasCoords(e); bowlingBallState.isDragging = false;
+                if (bowlingBallState.aimPhase === "position") { bowlingBallState.aimPhase = "aim"; updateBowlingUI(); }
+                else launchBowlingFromAim(pt.x - bowlingBallState.dragStartX, pt.y - bowlingBallState.dragStartY);
                 e.preventDefault();
             }
-
-            canvas.onmousedown = onPointerDown;
-            canvas.onmousemove = onPointerMove;
-            window.onmouseup = onPointerUp;
-            canvas.ontouchstart = onPointerDown;
-            canvas.ontouchmove = onPointerMove;
-            window.ontouchend = onPointerUp;
-
+            canvas.onmousedown = onPointerDown; canvas.onmousemove = onPointerMove; window.onmouseup = onPointerUp;
+            canvas.ontouchstart = onPointerDown; canvas.ontouchmove = onPointerMove; window.ontouchend = onPointerUp;
             let settleCheckFrames = 0;
-
             function stepBowling() {
-    if (!bowlingCtx) return;
-    
-    // 1. 障礙物(老鼠)移動
-    for (const m of bowlingMice) {
-        const edges = getLaneEdgesAtY(m.y);
-        const minX = edges.left + m.r * edges.scale + 4;
-        const maxX = edges.right - m.r * edges.scale - 4;
-        m.x += m.vx * edges.scale;
-        if (m.x <= minX) { m.x = minX; m.vx = Math.abs(m.vx); }
-        if (m.x >= maxX) { m.x = maxX; m.vx = -Math.abs(m.vx); }
-    }
-
-    // 2. 球瓶真實剛體物理移動
-    let anyPinMoving = false;
-    for (let i = 0; i < bowlingPins.length; i++) {
-        const p = bowlingPins[i];
-        if (!p.visible) continue;
-        
-        // 平移與旋轉
-        p.x += p.vx;
-        p.y += p.vy;
-        p.spin += p.vSpin;
-        
-        // 真實摩擦力 (滑行減速、旋轉減速)
-        p.vx *= 0.95;
-        p.vy *= 0.95;
-        p.vSpin *= 0.92;
-        
-        // 判斷是否還在移動
-        if (Math.hypot(p.vx, p.vy) > 0.08 || Math.abs(p.vSpin) > 0.01) {
-            anyPinMoving = true;
-        }
-        
-        // 邊界消失
-        if (p.y < bowlingPitTop + 4 || p.x < 6 || p.x > bowlingWidth - 6 || p.y > bowlingLaneBottom + 12) {
-            p.visible = false;
-        }
-    }
-
-    // 3. 球瓶互撞 (彈性碰撞 + 動量傳遞)
-    for (let i = 0; i < bowlingPins.length; i++) {
-        const a = bowlingPins[i];
-        if (!a.visible) continue;
-        for (let j = i + 1; j < bowlingPins.length; j++) {
-            const b = bowlingPins[j];
-            if (!b.visible) continue;
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const dist = Math.hypot(dx, dy);
-            const minDist = a.radius + b.radius;
-            if (dist > 0.001 && dist < minDist) {
-                const nx = dx / dist;
-                const ny = dy / dist;
-                const overlap = (minDist - dist) * 0.5;
-                a.x -= nx * overlap;
-                a.y -= ny * overlap;
-                b.x += nx * overlap;
-                b.y += ny * overlap;
-                
-                const rvx = b.vx - a.vx;
-                const rvy = b.vy - a.vy;
-                const sepVel = rvx * nx + rvy * ny;
-                if (sepVel < 0) {
-    const impulse = -sepVel * 0.88;
-    a.vx -= nx * impulse;
-    a.vy -= ny * impulse;
-    b.vx += nx * impulse;
-    b.vy += ny * impulse;
-    if (Math.abs(sepVel) > 0.5) playBowlingPinHitSound();
-    if (!a.knocked && Math.hypot(a.vx, a.vy) > 0.65) {
-        a.knocked = true;
-        a.vSpin = (Math.random() - 0.5) * 0.25;
-        bowlingFrameKnocked += 1;
-        updateBowlingUI();
-    }
-    if (!b.knocked && Math.hypot(b.vx, b.vy) > 0.65) {
-        b.knocked = true;
-        b.vSpin = (Math.random() - 0.5) * 0.25;
-        bowlingFrameKnocked += 1;
-        updateBowlingUI();
-    }
-}
-            }
-        }
-    }
-
-    // 4. 保齡球移動與碰撞
-    if (bowlingBallState.active) {
-        bowlingBallState.x += bowlingBallState.vx;
-        bowlingBallState.y += bowlingBallState.vy;
-        bowlingBallState.vx *= 0.992;
-        bowlingBallState.vy *= 0.992;
-        bowlingBallState.spin += (bowlingBallState.vx * 0.04 - bowlingBallState.vy * 0.05);
-        
-        const edges = getLaneEdgesAtY(bowlingBallState.y);
-        const scale = getBowlingScale(bowlingBallState.y);
-        const ballR = bowlingBallState.r * scale;
-        const inLeftGutter = bowlingBallState.x < edges.left + ballR * 0.35;
-        const inRightGutter = bowlingBallState.x > edges.right - ballR * 0.35;
-        const hitTop = bowlingBallState.y < bowlingPitTop + ballR * 0.4;
-        
-        if (inLeftGutter || inRightGutter || hitTop) {
-            bowlingBallState.active = false;
-            bowlingBallState.vx = 0;
-            bowlingBallState.vy = 0;
-            bowlingBallState.y = -999;
-            if (!bowlingSettleTimer) {
-                bowlingSettleTimer = setTimeout(() => {
-                    bowlingSettleTimer = null;
-                    finishBowlingFrame();
-                }, 550);
-            }
-        } else {
-            // 球撞老鼠
-            for (const m of bowlingMice) {
-                const dx = bowlingBallState.x - m.x;
-                const dy = bowlingBallState.y - m.y;
-                const dist = Math.hypot(dx, dy);
-                const hitR = ballR + m.r * scale;
-                if (dist > 0.001 && dist < hitR) {
-                    const nx = dx / dist;
-                    const ny = dy / dist;
-                    bowlingBallState.vx = nx * 7.5 + (Math.random() - 0.5) * 2;
-                    bowlingBallState.vy = Math.min(-4.5, ny * 7.5);
-                    playPegSound();
+                if (!bowlingCtx) return;
+                for (const m of bowlingMice) {
+                    const edges = getLaneEdgesAtY(m.y);
+                    m.x += m.vx * edges.scale;
+                    if (m.x <= edges.left + m.r * edges.scale + 4) { m.x = edges.left + m.r * edges.scale + 4; m.vx = Math.abs(m.vx); }
+                    if (m.x >= edges.right - m.r * edges.scale - 4) { m.x = edges.right - m.r * edges.scale - 4; m.vx = -Math.abs(m.vx); }
                 }
-            }
-            
-            // 球撞球瓶 (真實動量傳遞 + 側向散開)
-            for (const p of bowlingPins) {
-    if (!p.visible) continue;
-    const pScale = getBowlingScale(p.y);
-    const dx = p.x - bowlingBallState.x;
-    const dy = p.y - bowlingBallState.y;
-    const dist = Math.hypot(dx, dy);
-    const hitR = ballR + p.radius * pScale;
-    if (dist > 0.001 && dist < hitR) {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        p.vx += nx * 7.2 + bowlingBallState.vx * 0.55;
-        p.vy += ny * 7.2 + bowlingBallState.vy * 0.55;
-        p.vSpin = (nx * 0.22) + (Math.random() - 0.5) * 0.14;
-        if (!p.knocked) {
-            p.knocked = true;
-            bowlingFrameKnocked += 1;
-            updateBowlingUI();
-        }
-        bowlingBallState.vx *= 0.88;
-        bowlingBallState.vy *= 0.88;
-        playBowlingHitSound();
-    }
-}
-            
-            const speed = Math.hypot(bowlingBallState.vx, bowlingBallState.vy);
-            if (speed < 0.35 && !anyPinMoving) {
-                settleCheckFrames++;
-                if (settleCheckFrames > 18) {
-                    settleCheckFrames = 0;
-                    bowlingBallState.active = false;
-                    updateBowlingUI();
-                    if (!bowlingSettleTimer) {
-                        bowlingSettleTimer = setTimeout(() => {
-                            bowlingSettleTimer = null;
-                            finishBowlingFrame();
-                        }, 350);
+                let anyPinMoving = false;
+                for (const p of bowlingPins) {
+                    if (!p.visible) continue;
+                    p.x += p.vx; p.y += p.vy; p.spin += p.vSpin; p.vx *= 0.95; p.vy *= 0.95; p.vSpin *= 0.92;
+                    if (Math.hypot(p.vx, p.vy) > 0.08 || Math.abs(p.vSpin) > 0.01) anyPinMoving = true;
+                    if (p.y < bowlingPitTop + 4 || p.x < 6 || p.x > bowlingWidth - 6 || p.y > bowlingLaneBottom + 12) p.visible = false;
+                }
+                for (let i = 0; i < bowlingPins.length; i++) {
+                    const a = bowlingPins[i]; if (!a.visible) continue;
+                    for (let j = i + 1; j < bowlingPins.length; j++) {
+                        const b = bowlingPins[j]; if (!b.visible) continue;
+                        const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy), minDist = a.radius + b.radius;
+                        if (dist > 0.001 && dist < minDist) {
+                            const nx = dx / dist, ny = dy / dist, overlap = (minDist - dist) * 0.5;
+                            a.x -= nx * overlap; a.y -= ny * overlap; b.x += nx * overlap; b.y += ny * overlap;
+                            const sepVel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+                            if (sepVel < 0) {
+                                const impulse = -sepVel * 0.88;
+                                a.vx -= nx * impulse; a.vy -= ny * impulse; b.vx += nx * impulse; b.vy += ny * impulse;
+                                if (Math.abs(sepVel) > 0.5) playBowlingPinHitSound();
+                                if (!a.knocked && Math.hypot(a.vx, a.vy) > 0.65) { a.knocked = true; a.vSpin = (Math.random() - 0.5) * 0.25; bowlingFrameKnocked += 1; updateBowlingUI(); }
+                                if (!b.knocked && Math.hypot(b.vx, b.vy) > 0.65) { b.knocked = true; b.vSpin = (Math.random() - 0.5) * 0.25; bowlingFrameKnocked += 1; updateBowlingUI(); }
+                            }
+                        }
                     }
                 }
-            } else {
-                settleCheckFrames = 0;
-            }
-        }
-    }
-
-    // 5. 繪製畫面
-    drawBowlingLane(bowlingCtx, bowlingWidth, bowlingHeight, bowlingLaneLeft, bowlingLaneRight, bowlingLaneTop, bowlingLaneBottom);
-    
-    // 繪製球瓶 (真實 2.5D 滾動效果)
-    const sortedPins = [...bowlingPins].filter(p => p.visible).sort((a, b) => a.y - b.y);
-    for (const p of sortedPins) {
-        const s = getBowlingScale(p.y);
-        const pr = p.radius * s;
-        const ph = pr * 2.5;
-        
-        bowlingCtx.save();
-        bowlingCtx.translate(p.x, p.y);
-        
-        // 繪製動態陰影 (營造立體感)
-        bowlingCtx.beginPath();
-        bowlingCtx.ellipse(2, 4, pr * 1.1, pr * 0.4, 0, 0, Math.PI * 2);
-        bowlingCtx.fillStyle = 'rgba(0,0,0,0.35)';
-        bowlingCtx.fill();
-        
-        bowlingCtx.rotate(p.spin); // 真實旋轉
-        
-        if (p.knocked || Math.hypot(p.vx, p.vy) > 1.5) {
-            // 倒下或高速移動時，畫側躺的球瓶
-            drawFallenPin(bowlingCtx, pr, ph, p.spin);
-        } else {
-            // 直立狀態
-            drawDefaultBowlingPin(bowlingCtx, pr, ph, p.spin);
-        }
-        
-        bowlingCtx.restore();
-    }
-    
-    // 繪製老鼠
-    for (const m of bowlingMice) {
-        const s = getBowlingScale(m.y);
-        bowlingCtx.save();
-        bowlingCtx.translate(m.x, m.y);
-        bowlingCtx.scale(s, s);
-        drawDefaultBowlingMouse(bowlingCtx, m.r);
-        bowlingCtx.restore();
-    }
-    
-    // 繪製保齡球與瞄準線
-    if (bowlingBallState.y > -100) {
-        const bScale = getBowlingScale(bowlingBallState.y);
-        const br = bowlingBallState.r * bScale;
-        bowlingCtx.save();
-        bowlingCtx.translate(bowlingBallState.x, bowlingBallState.y);
-        drawDefaultBowlingBall(bowlingCtx, br, bowlingBallState.spin);
-        bowlingCtx.restore();
-        
-        if (!bowlingBallState.active && bowlingBallState.aimPhase === "aim" && bowlingBallState.isDragging) {
-            const dx = bowlingBallState.dragCurX - bowlingBallState.dragStartX;
-            const dy = bowlingBallState.dragCurY - bowlingBallState.dragStartY;
-            const pullLen = Math.hypot(dx, dy);
-            if (pullLen >= 8) {
-                const angle = Math.atan2(-dy, -dx);
-                const power = Math.min(1, pullLen / 110);
-                const lineLen = 35 + power * 95;
-                const endX = bowlingBallState.x + Math.cos(angle) * lineLen;
-                const endY = bowlingBallState.y + Math.sin(angle) * lineLen;
-                bowlingCtx.save();
-                bowlingCtx.strokeStyle = '#ffd700';
-                bowlingCtx.lineWidth = 2.5;
-                bowlingCtx.setLineDash([6, 4]);
-                bowlingCtx.beginPath();
-                bowlingCtx.moveTo(bowlingBallState.x, bowlingBallState.y);
-                bowlingCtx.lineTo(endX, endY);
-                bowlingCtx.stroke();
-                bowlingCtx.fillStyle = '#ffd700';
-                bowlingCtx.font = 'bold 11px "Noto Sans TC", sans-serif';
-                bowlingCtx.fillText(`力道 ${Math.round(power * 100)}%`, endX + 6, endY);
-                bowlingCtx.restore();
-            }
-        }
-    }
-    
-    bowlingAnimId = requestAnimationFrame(stepBowling);
-}
-                bowlingAnimId = requestAnimationFrame(stepBowling); 
+                if (bowlingBallState.active) {
+                    bowlingBallState.x += bowlingBallState.vx; bowlingBallState.y += bowlingBallState.vy;
+                    bowlingBallState.vx *= 0.992; bowlingBallState.vy *= 0.992;
+                    bowlingBallState.spin += (bowlingBallState.vx * 0.04 - bowlingBallState.vy * 0.05);
+                    const edges = getLaneEdgesAtY(bowlingBallState.y), ballR = bowlingBallState.r * getBowlingScale(bowlingBallState.y);
+                    if (bowlingBallState.x < edges.left + ballR * 0.35 || bowlingBallState.x > edges.right - ballR * 0.35 || bowlingBallState.y < bowlingPitTop + ballR * 0.4) {
+                        bowlingBallState.active = false; bowlingBallState.vx = 0; bowlingBallState.vy = 0; bowlingBallState.y = -999;
+                        if (!bowlingSettleTimer) bowlingSettleTimer = setTimeout(() => { bowlingSettleTimer = null; finishBowlingFrame(); }, 550);
+                    } else {
+                        for (const m of bowlingMice) {
+                            const dx = bowlingBallState.x - m.x, dy = bowlingBallState.y - m.y, dist = Math.hypot(dx, dy);
+                            if (dist > 0.001 && dist < ballR + m.r * getBowlingScale(m.y)) {
+                                bowlingBallState.vx = (dx / dist) * 7.5 + (Math.random() - 0.5) * 2;
+                                bowlingBallState.vy = Math.min(-4.5, (dy / dist) * 7.5);
+                                playPegSound();
+                            }
+                        }
+                        for (const p of bowlingPins) {
+                            if (!p.visible) continue;
+                            const dx = p.x - bowlingBallState.x, dy = p.y - bowlingBallState.y, dist = Math.hypot(dx, dy);
+                            if (dist > 0.001 && dist < ballR + p.radius * getBowlingScale(p.y)) {
+                                const nx = dx / dist, ny = dy / dist;
+                                p.vx += nx * 7.2 + bowlingBallState.vx * 0.55; p.vy += ny * 7.2 + bowlingBallState.vy * 0.55;
+                                p.vSpin = nx * 0.22 + (Math.random() - 0.5) * 0.14;
+                                if (!p.knocked) { p.knocked = true; bowlingFrameKnocked += 1; updateBowlingUI(); }
+                                bowlingBallState.vx *= 0.88; bowlingBallState.vy *= 0.88; playBowlingHitSound();
+                            }
+                        }
+                        if (Math.hypot(bowlingBallState.vx, bowlingBallState.vy) < 0.35 && !anyPinMoving) {
+                            settleCheckFrames++;
+                            if (settleCheckFrames > 18) {
+                                settleCheckFrames = 0; bowlingBallState.active = false; updateBowlingUI();
+                                if (!bowlingSettleTimer) bowlingSettleTimer = setTimeout(() => { bowlingSettleTimer = null; finishBowlingFrame(); }, 350);
+                            }
+                        } else settleCheckFrames = 0;
+                    }
                 }
+                drawBowlingLane(bowlingCtx, bowlingWidth, bowlingHeight, bowlingLaneLeft, bowlingLaneRight, bowlingLaneTop, bowlingLaneBottom);
+                const sortedPins = [...bowlingPins].filter(p => p.visible).sort((a, b) => a.y - b.y);
+                for (const p of sortedPins) {
+                    const s = getBowlingScale(p.y), pr = p.radius * s, ph = pr * 2.5;
+                    bowlingCtx.save(); bowlingCtx.translate(p.x, p.y); bowlingCtx.rotate(p.spin);
+                    if (p.knocked || Math.hypot(p.vx, p.vy) > 1.5) drawFallenPin(bowlingCtx, pr, ph, p.spin);
+                    else drawDefaultBowlingPin(bowlingCtx, pr, ph, p.spin);
+                    bowlingCtx.restore();
+                }
+                for (const m of bowlingMice) {
+                    const s = getBowlingScale(m.y);
+                    bowlingCtx.save(); bowlingCtx.translate(m.x, m.y); bowlingCtx.scale(s, s); drawDefaultBowlingMouse(bowlingCtx, m.r); bowlingCtx.restore();
+                }
+                if (bowlingBallState.y > -100) {
+                    const br = bowlingBallState.r * getBowlingScale(bowlingBallState.y);
+                    bowlingCtx.save(); bowlingCtx.translate(bowlingBallState.x, bowlingBallState.y); drawDefaultBowlingBall(bowlingCtx, br, bowlingBallState.spin); bowlingCtx.restore();
+                    if (!bowlingBallState.active && bowlingBallState.aimPhase === "aim" && bowlingBallState.isDragging) {
+                        const dx = bowlingBallState.dragCurX - bowlingBallState.dragStartX, dy = bowlingBallState.dragCurY - bowlingBallState.dragStartY, pullLen = Math.hypot(dx, dy);
+                        if (pullLen >= 8) {
+                            const angle = Math.atan2(-dy, -dx), power = Math.min(1, pullLen / 110), lineLen = 35 + power * 95;
+                            const endX = bowlingBallState.x + Math.cos(angle) * lineLen, endY = bowlingBallState.y + Math.sin(angle) * lineLen;
+                            bowlingCtx.save(); bowlingCtx.strokeStyle = '#ffd700'; bowlingCtx.lineWidth = 2.5; bowlingCtx.setLineDash([6, 4]);
+                            bowlingCtx.beginPath(); bowlingCtx.moveTo(bowlingBallState.x, bowlingBallState.y); bowlingCtx.lineTo(endX, endY); bowlingCtx.stroke();
+                            bowlingCtx.fillStyle = '#ffd700'; bowlingCtx.font = 'bold 11px "Noto Sans TC", sans-serif'; bowlingCtx.fillText(`力道 ${Math.round(power * 100)}%`, endX + 6, endY); bowlingCtx.restore();
+                        }
+                    }
+                }
+                bowlingAnimId = requestAnimationFrame(stepBowling);
+            }
+            bowlingAnimId = requestAnimationFrame(stepBowling);
+        }
         window.addEventListener("pagehide", () => { commitBowlingScoreIfNeeded(true); });
         window.addEventListener("beforeunload", () => { commitBowlingScoreIfNeeded(true); });
-        document.addEventListener("visibilitychange", () => {
-            if (document.visibilityState === "hidden" && currentMode === "bowling") {
-                commitBowlingScoreIfNeeded(true);
-            }
-        });
+        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && currentMode === "bowling") commitBowlingScoreIfNeeded(true); });
 
         // ---------- 點數錢包與兌換商店 ----------
         window.openPointsArea = function() {
@@ -2831,150 +1974,74 @@ return `<div class="bowling-score-row"><div class="flex items-center gap-2 min-w
             }
             showPointsAreaDirectly();
         };
-
         function showPointsAreaDirectly() {
-            isPointsAreaOpen = true;
-            currentMode = null;
-            document.getElementById("choiceScreen").classList.add("hidden");
-            document.getElementById("drawSystemArea").classList.add("hidden");
-            document.getElementById("slotSystemArea").classList.add("hidden");
-            document.getElementById("pachinkoSystemArea").classList.add("hidden");
-            document.getElementById("bowlingSystemArea").classList.add("hidden");
+            isPointsAreaOpen = true; currentMode = null;
+            ["choiceScreen", "drawSystemArea", "slotSystemArea", "pachinkoSystemArea", "bowlingSystemArea"].forEach(id => document.getElementById(id).classList.add("hidden"));
             document.getElementById("pointsArea").classList.remove("hidden");
             renderPointsArea();
         }
-
-        window.closeWalletPassModal = function() {
-            document.getElementById("walletPassModal").style.display = "none";
-            pendingWalletAction = null;
-        };
-
+        window.closeWalletPassModal = function() { document.getElementById("walletPassModal").style.display = "none"; pendingWalletAction = null; };
         window.submitWalletPass = async function() {
-            const raw = document.getElementById("walletPassInput").value.trim();
-            const errEl = document.getElementById("walletPassError");
+            const raw = document.getElementById("walletPassInput").value.trim(), errEl = document.getElementById("walletPassError");
             if (!raw) { errEl.innerText = "請輸入個人密語"; return; }
-            const wallet = globalPointUsers[currentPlayerName];
-            const h = await sha256(raw);
-            if (!wallet || wallet.personalPassHash !== h) {
-                errEl.innerText = "個人密語不正確";
-                return;
-            }
-            const act = pendingWalletAction;
-            closeWalletPassModal();
-            if (!act || act.type === "open") {
-                showPointsAreaDirectly();
-            } else if (act.type === "redeem") {
-                await executeRedeem(act.itemId, act.item);
-            }
+            const wallet = globalPointUsers[currentPlayerName], h = await sha256(raw);
+            if (!wallet || wallet.personalPassHash !== h) { errEl.innerText = "個人密語不正確"; return; }
+            const act = pendingWalletAction; closeWalletPassModal();
+            if (!act || act.type === "open") showPointsAreaDirectly();
+            else if (act.type === "redeem") await executeRedeem(act.itemId, act.item);
         };
-
         function renderPointsArea() {
             if (!currentPlayerName) return;
             const wallet = globalPointUsers[currentPlayerName] || { points: 0 };
             document.getElementById("walletPointsDisplay").innerText = Number(wallet.points) || 0;
             const expEl = document.getElementById("walletExpiryDisplay");
-            if (expEl) {
-                expEl.innerText = wallet.expiry ? `有效期限：${new Date(wallet.expiry).toLocaleDateString("zh-TW")}` : "有效期限：無限期";
-            }
+            if (expEl) expEl.innerText = wallet.expiry ? `有效期限：${new Date(wallet.expiry).toLocaleDateString("zh-TW")}` : "有效期限：無限期";
             const bindEl = document.getElementById("walletBindStatus");
-            if (bindEl) {
-                bindEl.innerText = wallet.boundUid ? "🔗 裝置已綁定" : "🔓 裝置未綁定";
-            }
+            if (bindEl) bindEl.innerText = wallet.boundUid ? "🔗 裝置已綁定" : "🔓 裝置未綁定";
             const histEl = document.getElementById("pointsHistoryList");
             if (histEl) {
-                const rows = Object.values(globalPendingPoints || {})
-                    .filter(p => p && p.playerName === currentPlayerName)
-                    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-                histEl.innerHTML = rows.length ? rows.map(r => {
-                    const sign = (Number(r.points) || 0) >= 0 ? "+" : "";
-                    return `<div class="flex justify-between py-1 border-b border-gray-100"><span>${r.prizeName || "點數異動"}</span><span class="font-bold text-amber-600">${sign}${r.points} 點</span></div>`;
-                }).join("") : '<p class="text-gray-400">尚無點數明細</p>';
+                const rows = Object.values(globalPendingPoints || {}).filter(p => p && p.playerName === currentPlayerName).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                histEl.innerHTML = rows.length ? rows.map(r => `<div class="flex justify-between py-1 border-b border-gray-100"><span>${r.prizeName || "點數異動"}</span><span class="font-bold text-amber-600">${(Number(r.points) || 0) >= 0 ? "+" : ""}${r.points} 點</span></div>`).join("") : '<p class="text-gray-400">尚無點數明細</p>';
             }
             const redEl = document.getElementById("redeemHistoryList");
             if (redEl) {
-                const rows = Object.values(globalRedeemRequests || {})
-                    .filter(r => r && r.playerName === currentPlayerName)
-                    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-                redEl.innerHTML = rows.length ? rows.map(r => {
-                    const st = r.status === "approved" ? "✅ 已兌換" : r.status === "rejected" ? "❌ 已拒絕" : "🕒 待審核";
-                    return `<div class="flex justify-between py-1 border-b border-gray-100"><span>${r.itemName}（-${r.cost}點）</span><span class="font-bold">${st}</span></div>`;
-                }).join("") : '<p class="text-gray-400">尚無兌換紀錄</p>';
+                const rows = Object.values(globalRedeemRequests || {}).filter(r => r && r.playerName === currentPlayerName).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                redEl.innerHTML = rows.length ? rows.map(r => `<div class="flex justify-between py-1 border-b border-gray-100"><span>${r.itemName}（-${r.cost}點）</span><span class="font-bold">${r.status === "approved" ? "✅ 已兌換" : r.status === "rejected" ? "❌ 已拒絕" : "🕒 待審核"}</span></div>`).join("") : '<p class="text-gray-400">尚無兌換紀錄</p>';
             }
         }
-
-        window.openShopModal = function() {
-            renderShopModal();
-            document.getElementById("shopModal").style.display = "flex";
-        };
-        window.closeShopModal = function() {
-            document.getElementById("shopModal").style.display = "none";
-        };
-
+        window.openShopModal = function() { renderShopModal(); document.getElementById("shopModal").style.display = "flex"; };
+        window.closeShopModal = function() { document.getElementById("shopModal").style.display = "none"; };
         function renderShopModal() {
-            const list = document.getElementById("shopItemList");
-            if (!list) return;
+            const list = document.getElementById("shopItemList"); if (!list) return;
             const entries = Object.entries(globalShopItems || {}).filter(([, item]) => item && item.enabled !== false);
-            if (!entries.length) {
-                list.innerHTML = '<p class="text-gray-400 text-sm text-center py-6">目前沒有可兌換的商品</p>';
-                return;
-            }
-            list.innerHTML = entries.map(([id, item]) => {
-                const stock = Number(item.stock) || 0;
-                const cost = Number(item.cost) || 0;
-                return `<div class="flex items-center justify-between gap-3 p-3 rounded-2xl border border-gray-100 bg-gray-50">
-                    <div class="flex items-center gap-3 min-w-0">
-                        ${item.image ? `<img src="${item.image}" alt="${item.name}" class="w-12 h-12 rounded-xl object-cover flex-shrink-0">` : `<div class="w-12 h-12 rounded-xl bg-white flex items-center justify-center text-xl flex-shrink-0">🛍️</div>`}
-                        <div class="min-w-0">
-                            <div class="font-bold text-sm text-slate-800 truncate">${item.name}</div>
-                            <div class="text-xs text-gray-500">🪙 ${cost} 點｜庫存 ${stock}</div>
-                        </div>
-                    </div>
-                    <button onclick="requestRedeemItem('${id}')" ${stock <= 0 ? 'disabled' : ''} class="bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-300 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex-shrink-0">兌換</button>
-                </div>`;
-            }).join("");
+            if (!entries.length) { list.innerHTML = '<p class="text-gray-400 text-sm text-center py-6">目前沒有可兌換的商品</p>'; return; }
+            list.innerHTML = entries.map(([id, item]) => `<div class="flex items-center justify-between gap-3 p-3 rounded-2xl border border-gray-100 bg-gray-50"><div class="flex items-center gap-3 min-w-0">${item.image ? `<img src="${item.image}" alt="${item.name}" class="w-12 h-12 rounded-xl object-cover flex-shrink-0">` : `<div class="w-12 h-12 rounded-xl bg-white flex items-center justify-center text-xl flex-shrink-0">🛍️</div>`}<div class="min-w-0"><div class="font-bold text-sm text-slate-800 truncate">${item.name}</div><div class="text-xs text-gray-500">🪙 ${Number(item.cost) || 0} 點｜庫存 ${Number(item.stock) || 0}</div></div></div><button onclick="requestRedeemItem('${id}')" ${(Number(item.stock) || 0) <= 0 ? 'disabled' : ''} class="bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-300 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex-shrink-0">兌換</button></div>`).join("");
         }
-
         window.requestRedeemItem = async function(itemId) {
             if (!currentPlayerName) return;
             const item = globalShopItems[itemId];
-            if (!item || (Number(item.stock) || 0) <= 0) {
-                showNotice("⚠️", "庫存不足", "此商品目前已無庫存。");
-                return;
-            }
+            if (!item || (Number(item.stock) || 0) <= 0) { showNotice("⚠️", "庫存不足", "此商品目前已無庫存。"); return; }
             const wallet = globalPointUsers[currentPlayerName] || { points: 0 };
-            if ((Number(wallet.points) || 0) < (Number(item.cost) || 0)) {
-                showNotice("⚠️", "點數不足", "你的錢包點數不足以兌換此商品。");
-                return;
-            }
+            if ((Number(wallet.points) || 0) < (Number(item.cost) || 0)) { showNotice("⚠️", "點數不足", "你的錢包點數不足以兌換此商品。"); return; }
             if (wallet.personalPassHash) {
                 pendingWalletAction = { type: "redeem", itemId, item };
                 document.getElementById("walletPassModalTitle").innerText = "🔐 驗證個人密語";
                 document.getElementById("walletPassModalDesc").innerText = `確認兌換「${item.name}」（需 ${item.cost} 點）`;
-                document.getElementById("walletPassInput").value = "";
-                document.getElementById("walletPassError").innerText = "";
-                document.getElementById("walletPassModal").style.display = "flex";
-                return;
+                document.getElementById("walletPassInput").value = ""; document.getElementById("walletPassError").innerText = "";
+                document.getElementById("walletPassModal").style.display = "flex"; return;
             }
             await executeRedeem(itemId, item);
         };
-
         async function executeRedeem(itemId, item) {
             try {
-                await push(ref(db, "redeemRequests"), {                                                                                    75
-                    playerName: currentPlayerName,
-                    itemId,
-                    itemName: item.name,
-                    cost: Number(item.cost) || 0,
-                    status: "pending",
-                    prizeDelivered: false,
-                    timestamp: Date.now()
+                await push(ref(db, "redeemRequests"), {
+                    playerName: currentPlayerName, itemId, itemName: item.name,
+                    cost: Number(item.cost) || 0, status: "pending", prizeDelivered: false, timestamp: Date.now()
                 });
                 closeShopModal();
                 showNotice("✅", "已送出兌換申請", `已送出「${item.name}」的兌換申請，請等待管理員確認。`);
                 if (isPointsAreaOpen) renderPointsArea();
-            } catch (e) {
-                showNotice("❌", "兌換失敗", e.message || "送出申請時發生錯誤");
-            }
+            } catch (e) { showNotice("❌", "兌換失敗", e.message || "送出申請時發生錯誤"); }
         }
     </script>
 </body>
