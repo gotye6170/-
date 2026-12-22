@@ -9,7 +9,6 @@
     <title>呆呆幸運抽獎 🌟</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js"></script>
-    <script src="https://upload-widget.cloudinary.com/global/all.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
@@ -474,7 +473,7 @@
                     </div>
                 </div>
 
-                <!-- 撈湯圓專區（已修復碗、紅豆湯、湯圓、湯匙與排版） -->
+                <!-- 撈湯圓專區（已移除玩家自行上傳圖片功能） -->
                 <div id="tangyuanSystemArea" class="w-full hidden">
                     <div class="ty-scope space-y-4">
                         <div class="glass-card p-4 flex flex-col items-center text-center gap-2">
@@ -505,9 +504,6 @@
 
                             <div class="flex flex-wrap items-center justify-center gap-2.5">
                                 <button id="scoopBtn" onclick="startScoop()" class="btn-scoop">🥄 撈！</button>
-                                <button type="button" onclick="openCustomUploadModal()" class="px-4 py-2.5 rounded-full bg-white border-2 border-amber-400 text-amber-900 font-black text-xs hover:bg-amber-50 cursor-pointer">
-                                    📤 上傳自訂湯圓圖片
-                                </button>
                             </div>
 
                             <div id="resultBanner" class="hidden p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-left">
@@ -529,24 +525,6 @@
                             </div>
                             <div id="tangyuanLegendList" class="space-y-2 max-h-[260px] overflow-y-auto pr-1"></div>
                         </div>
-                    </div>
-                </div>
-
-                <!-- 玩家自行上傳湯圓圖片彈窗 -->
-                <div id="uploadModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
-                        <div class="flex items-center justify-between">
-                            <h3 class="font-black text-lg text-rose-900">📤 上傳自訂湯圓圖片</h3>
-                            <button type="button" onclick="closeCustomUploadModal()" class="text-sm font-bold text-slate-500">關閉</button>
-                        </div>
-                        <p class="text-xs text-slate-600">你可以直接上傳圖片取得網址，並套用到本機碗面預覽（若要永久寫入全站湯圓設定，請至管理後台「🥣 冬至撈湯圓設定」貼上）。</p>
-                        <button type="button" onclick="triggerUserCloudinaryUpload()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm">
-                            選擇 / 上傳湯圓圖片
-                        </button>
-                        <input id="customUploadUrlInput" type="text" placeholder="或直接貼上圖片網址 https://..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
-                        <button type="button" onclick="applyLocalCustomTangyuanImage()" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm">
-                            套用至目前碗面湯圓
-                        </button>
                     </div>
                 </div>
 
@@ -608,8 +586,6 @@
             authDomain: "daidaikunbao.firebaseapp.com",
             databaseURL: "https://daidaikunbao-default-rtdb.firebaseio.com/"
         };
-        const CLOUDINARY_CLOUD_NAME = "ypveg7ny";
-        const CLOUDINARY_UPLOAD_PRESET = "DaiDai";
 
         const app = initializeApp(firebaseConfig);
         const db = getDatabase(app);
@@ -652,7 +628,6 @@
         // 撈湯圓設定
         let tangyuanSettings = { title: "🥣 冬至撈湯圓", count: 14, defaultConsolationText: "銘謝惠顧", soupColor: "#5c1a1b" };
         let tangyuanTypes = {};
-        let localOverrideImage = "";
         let isScooping = false;
 
         let pachinkoEngine = null, pachinkoRender = null, pachinkoBall = null;
@@ -1357,7 +1332,7 @@
                 const left = 8 + ((i * 19) % 74);
                 const top = 26 + ((i * 27) % 52);
                 const delay = (i * 0.23) % 2.4;
-                const imgSrc = localOverrideImage || t.image || "";
+                const imgSrc = t.image || "";
                 const inner = imgSrc
                     ? `<img src="${imgSrc}" alt="${t.name}">`
                     : `<span class="text-xl">${t.isDefaultConsolation ? "⚪" : "🍡"}</span>`;
@@ -1369,7 +1344,7 @@
             if (legend) {
                 const prizesObj = lastPrizes || {};
                 legend.innerHTML = list.map(t => {
-                    const imgSrc = localOverrideImage || t.image || "";
+                    const imgSrc = t.image || "";
                     const thumb = imgSrc
                         ? `<img src="${imgSrc}" class="w-10 h-10 rounded-xl object-cover border border-amber-200 flex-shrink-0">`
                         : `<div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-lg flex-shrink-0">${t.isDefaultConsolation ? "⚪" : "🍡"}</div>`;
@@ -1427,7 +1402,7 @@
             const spoon = document.getElementById("spoonRig");
             const scoopedImg = document.getElementById("scoopedImg");
             const scoopedEmoji = document.getElementById("scoopedEmoji");
-            const imgSrc = localOverrideImage || chosen.image || "";
+            const imgSrc = chosen.image || "";
             if (imgSrc) {
                 scoopedImg.src = imgSrc;
                 scoopedImg.classList.remove("hidden");
@@ -1510,40 +1485,6 @@
                 isScooping = false;
                 if (btn) btn.disabled = false;
             }, 1300);
-        };
-
-        window.openCustomUploadModal = function() {
-            document.getElementById("uploadModal").classList.remove("hidden");
-        };
-        window.closeCustomUploadModal = function() {
-            document.getElementById("uploadModal").classList.add("hidden");
-        };
-        window.triggerUserCloudinaryUpload = function() {
-            if (typeof cloudinary === "undefined") {
-                showNotice("⚠️", "元件載入中", "上傳元件尚未載入完成，請稍後再試或直接貼上圖片網址。");
-                return;
-            }
-            const widget = cloudinary.createUploadWidget({
-                cloudName: CLOUDINARY_CLOUD_NAME,
-                uploadPreset: CLOUDINARY_UPLOAD_PRESET,
-                sources: ["local", "url", "camera"],
-                multiple: false,
-                clientAllowedFormats: ["jpg", "jpeg", "png", "gif", "webp"],
-                theme: "purple"
-            }, (error, result) => {
-                if (!error && result && result.event === "success") {
-                    document.getElementById("customUploadUrlInput").value = result.info.secure_url;
-                    localOverrideImage = result.info.secure_url;
-                    renderBowlTangyuan();
-                    showNotice("✅", "上傳成功", "湯圓圖片已上傳並套用至碗面預覽！");
-                }
-            });
-            widget.open();
-        };
-        window.applyLocalCustomTangyuanImage = function() {
-            localOverrideImage = document.getElementById("customUploadUrlInput").value.trim();
-            renderBowlTangyuan();
-            closeCustomUploadModal();
         };
 
         window.openConfirmModal = function() {
