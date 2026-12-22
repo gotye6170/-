@@ -1256,7 +1256,14 @@
                     if (rec.group && honorUnlockedGroup && rec.group !== honorUnlockedGroup) return;
                     if (rec.showOnBoard === false) return;
                     if (!rec.won) return;
-                    list.push({ id: recId, playerName, won: rec.won, type: rec.type || "gacha", time: rec.time || 0 });
+                    list.push({
+                        id: recId,
+                        playerName,
+                        won: rec.won,
+                        code: rec.code || "",
+                        type: rec.type || "gacha",
+                        time: rec.time || 0
+                    });
                 });
             });
             list.sort((a, b) => b.time - a.time);
@@ -1267,7 +1274,12 @@
             const typeMap = { gacha: "扭蛋", slot: "拉霸", pachinko: "彈珠", tangyuan: "湯圓" };
             container.innerHTML = list.slice(0, 30).map(item => {
                 const tStr = item.time ? new Date(item.time).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }) : "";
-                return `<div class="honor-item-row"><span class="honor-badge">${typeMap[item.type] || "抽獎"}</span><div class="honor-info flex-1 min-w-0"><span class="font-bold text-slate-800">${item.playerName}</span> 抽中 <span class="font-bold text-rose-500">${item.won}</span></div><span class="text-[11px] text-gray-400 flex-shrink-0">${tStr}</span></div>`;
+                const tangyuanMatch = item.type === "tangyuan" && typeof item.code === "string"
+                    ? item.code.match(/^湯圓：([^（\s]+)/)
+                    : null;
+                const tangyuanLabel = tangyuanMatch ? `（${tangyuanMatch[1]}）` : "";
+                const wonText = `${item.won}${tangyuanLabel}`;
+                return `<div class="honor-item-row"><span class="honor-badge">${typeMap[item.type] || "抽獎"}</span><div class="honor-info flex-1 min-w-0"><span class="font-bold text-slate-800">${item.playerName}</span> 抽中 <span class="font-bold text-rose-500">${wonText}</span></div><span class="text-[11px] text-gray-400 flex-shrink-0">${tStr}</span></div>`;
             }).join("");
         }
 
